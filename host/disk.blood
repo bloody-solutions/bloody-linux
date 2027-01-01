@@ -1,0 +1,52 @@
+namespace host
+
+@derive(Copy)
+priv struct Layout {
+    setup: u32
+    kernel_chunks: u16
+    initrd_chunks: u16
+    initrd_size: u32
+}
+
+priv fn layout(kernel: [u8], size: u64) -> Layout fails { Invalid } {
+    let bad = Invalid { message: "Expected an x86-64 bzImage with protocol 2.12 or newer." }
+    if kernel.len < 32768 || std.bytes.load_u16_le(kernel, 0x1fe) != 0xaa55 ||
+        std.bytes.load_u32_le(kernel, 0x202) != 0x53726448 ||
+        std.bytes.load_u16_le(kernel, 0x206) < 0x20c || (kernel[0x211] & 1) != 1 ||
+        (kernel[0x236] & 1) != 1 || std.bytes.load_u32_le(kernel, 0x214) != 0x100000 { fail bad }
+    let setup = kernel[0x1f1].to_u64()+1
+    if setup <= 1 || setup > 64 { fail bad }
+    let payload = kernel.len-512*setup
+    let expected = 16*std.bytes.load_u32_le(kernel, 0x1f4).to_u64()
+    let preferred = std.bytes.load_u64_le(kernel, 0x258)
+    let needed = std.bytes.load_u32_le(kernel, 0x260).to_u64()
+    let cap = INITRD.to_u64()
+    if payload == 0 || expected == 0 || payload+15 < expected || payload > 134217728 ||
+        preferred > cap || needed > cap-preferred {
+        fail Invalid { message: "Kernel truncated or too large for this VM." }
+    }
+    if size == 0 || size > 33554432 || cap+size-1 > std.bytes.load_u32_le(kernel, 0x22c).to_u64() {
+        fail Invalid { message: "Initramfs does not fit at 192 MiB." }
+    }
+    Layout { setup: setup.to_u32(), kernel_chunks: ((payload+32767)/32768).to_u16(),
+        initrd_chunks: ((size+32767)/32768).to_u16(), initrd_size: size.to_u32() }
+}
+
+priv fn kernel_path() -> str needs { std.sys.Env } {
+    std.sys.Env.var("KERNEL") ?? "build/bzImage"
+}
+
+priv fn linux_disk() needs { std.sys.Fs, std.sys.Env } fails { Invalid, std.sys.IoError } {
+    let kernel = std.sys.Fs.read_regular_bounded_nofollow(kernel_path(), 134250496)?
+    let image = std.sys.Fs.read_regular_bounded_nofollow("build/bloody-linux.cpio.gz", 33554432)?
+    let plan = layout(kernel.view_of(), image.len())?
+    let disk = std.bytes.Bytes.new()
+    let sector = bios_sector(plan)?
+    disk.push_bytes(sector)
+    disk.push_bytes(kernel.view_of())
+    let offset = 512*(1+plan.setup.to_u64()) + 32768*plan.kernel_chunks.to_u64()
+    disk.resize(offset, 0)
+    disk.push_bytes(image.view_of())
+    disk.resize(offset+32768*plan.initrd_chunks.to_u64(), 0)
+    std.sys.Fs.write_atomic("build/bloody-linux.img", disk.view_of())?
+}

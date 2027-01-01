@@ -1,0 +1,64 @@
+namespace host
+
+test "kernel overlay preserves unrelated settings and toggles options in both directions" {
+    let source = "# CONFIG_SERIAL is not set\nCONFIG_MODULES=y\nCONFIG_SERIAL_OTHER=42\n"
+    let extra = "CONFIG_SERIAL=y\n# CONFIG_MODULES is not set\nCONFIG_APPEND=\"a=b\"\n"
+    let output = build_overlay(source, extra)
+    assert !output.contains("CONFIG_MODULES=y")
+    assert !output.contains("# CONFIG_SERIAL is not set")
+    assert output.lines().contains("CONFIG_SERIAL_OTHER=42")
+    for line in extra.lines() { assert output.lines().contains(line) }
+    assert build_option("CONFIG_APPEND=\"a=b\"") == "CONFIG_APPEND"
+    assert build_option("# Disabled features") == ""
+}
+
+test "ext2 template matches the original filesystem and both free counts" {
+    let disk = build_blank_template()
+    assert disk.len() == 8388608
+    let digest = std.enc.hex_32(std.crypto.sha256(disk))
+    assert digest == "641139f3055e5e3facc0d98411849bd92e9b1a3e712eef1571184dcea8cd30af"
+    for i in 0..2u64 {
+        let start = (i + 3) * 1024
+        let free = 0u64
+        for offset in start..(start + 1024) {
+            for bit in 0..8u64 {
+                if (disk[offset] & (1u8 << bit.to_u8())) == 0 { free += 1 }
+            }
+        }
+        assert free == std.bytes.load_u32_le(disk, 1036 + 4*i).to_u64()
+        assert free == std.bytes.load_u16_le(disk, 2060 + 2*i).to_u64()
+    }
+}
+
+test "creating a blank disk cannot overwrite an existing session" {
+    provide { std.sys.MemFs } {
+        std.sys.write_text("data.img", "existing data")?
+        assert (try blank_disk("data.img")).is_err()
+        assert std.sys.Fs.read_text("data.img")? == "existing data"
+    }
+}
+
+test "app catalogue points to the exact stored bytes" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("stage/root/store")?
+        std.sys.Fs.make_dir_all("stage/root/etc/apps")?
+        std.sys.write_text("stage/calc", "sample")?
+        build_catalogue("stage", "calc")?
+        let name = std.sys.Fs.read_text("stage/root/etc/apps/calc")?.trim()
+        assert name == std.enc.hex_32(std.crypto.sha256("sample"))
+        assert std.sys.Fs.read_text("stage/root/store/$name-calc")? == "sample"
+    }
+}
+
+test "initramfs compression produces reproducible gzip bytes regardless of filename" {
+    provide { std.sys.MemFs } {
+        let data = std.bytes.of_str("070701 test records")
+        std.sys.Fs.write("first", data)?
+        std.sys.Fs.write("second", data)?
+        build_compress("first")?
+        build_compress("second")?
+        let compressed = std.sys.Fs.read("first.gz")?
+        assert compressed == std.sys.Fs.read("second.gz")?
+        assert std.compress.gzip.decompress(compressed, 1024)? == data
+    }
+}

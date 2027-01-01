@@ -1,0 +1,34 @@
+namespace host
+
+priv fn dispatch(args: Vec<str>)
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio }
+    fails { Invalid, std.sys.IoError } {
+    let usage = Invalid { message: "Use image, kernel, disk, live, direct, run, smoke, verify, benchmark or blank PATH." }
+    if args.len() == 2 && args[0] == "blank" {
+        blank_disk(args[1])?
+        return
+    }
+    if args.len() != 1 { fail usage }
+    match args[0] {
+        "image" => linux_image()?
+        "kernel" => linux_kernel()?
+        "disk" => { verify_archive()?; linux_disk()? }
+        "run" | "direct" | "live" => launch(args[0], false)?
+        "bundled" => launch("run", true)?
+        "bundled-live" => launch("live", true)?
+        "smoke" => { verify_archive()?; smoke()? }
+        "verify" => verify_archive()?
+        "benchmark" => benchmark()?
+        _ => fail usage
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio } {
+    try {
+        dispatch(std.os.args())?
+        0
+    } catch {
+        Invalid { message } => { std.sys.Stdio.eprintln("Bloody Linux: $message"); 1 }
+        std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("Bloody Linux: $path ($kind)"); 1 }
+    }
+}

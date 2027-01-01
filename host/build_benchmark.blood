@@ -1,0 +1,39 @@
+namespace host
+
+// Both commands must leave the same complete 8 MiB disk on the same filesystem.
+// The fixture, checks and removal of the output stay outside the timer.
+priv fn benchmark()
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock }
+    fails { Invalid, std.sys.IoError } {
+    let dir = std.r#test.TempDir.with_prefix("bloody-linux-")?
+    defer std.r#test.TempDir.close_quiet(move dir)
+    let target = std.path.join(dir.path(), "empty.img")
+    let template = std.sys.Fs.read_regular_bounded_nofollow("boot/empty.img.gz", 1048576)?
+    std.sys.Fs.write_atomic("$target.gz", template.view_of())?
+    let tools: Vec<str> = [std.sys.Process.self_path()?, "gzip"]
+    let args: Vec<Vec<str>> = [["blank", target.clone()], ["-d", "-k", "$target.gz"]]
+    let samples: Vec<Vec<u64>> = [[], []]
+    let expected = "641139f3055e5e3facc0d98411849bd92e9b1a3e712eef1571184dcea8cd30af"
+    for pair in 0..21u64 {
+        for turn in 0..2u64 {
+            let which = (pair + turn) % 2
+            let timer = std.time.Timer.start()
+            run(tools[which], args[which])?
+            let elapsed = timer.elapsed_ns()
+            if pair > 0 { samples[which].push(elapsed) }
+            let image = std.sys.Fs.read_regular_bounded_nofollow(target, 8388608)?
+            if image.len() != 8388608 || std.enc.hex_32(std.crypto.sha256(image.view_of())) != expected {
+                fail Invalid { message: "Disk image mismatch for ${tools[which]}" }
+            }
+            std.sys.Fs.remove(target)?
+        }
+    }
+    let report = "writer,median_ns,min_ns,max_ns,disk_bytes\n"
+    for i in 0..2u64 {
+        samples[i].sort()
+        let med = (samples[i][9] + samples[i][10]) / 2
+        let name = if i == 0 { "blood" } else { "gzip" }
+        report.push("$name,$med,${samples[i][0]},${samples[i][19]},8388608\n")
+    }
+    std.sys.Stdio.write_out(report)?
+}

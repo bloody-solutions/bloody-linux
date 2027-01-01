@@ -1,0 +1,91 @@
+namespace host
+
+// Real-mode instruction encoding. Bind addresses after laying out the code,
+// text and disk packet so the BIOS sector can change without manual offsets.
+@derive(Copy)
+priv enum Width { Address, Short, Near }
+priv struct Relocation { name: str, offset: u64, width: Width }
+priv struct Sector {
+    code: Vec<u8> = []
+    labels: Map<str, u64> = Map.new()
+    links: Vec<Relocation> = []
+}
+
+priv fn bind_at(mut s: Sector, name: str) {
+    assert !s.labels.contains(name)
+    s.labels.insert(name.clone(), s.code.len())
+}
+
+priv fn op(mut s: Sector, bytes: [u8]) { s.code.push_bytes(bytes) }
+
+priv fn link_at(mut s: Sector, prefix: [u8], name: str, width: Width = .Address) {
+    op(mut s, prefix)
+    s.links.push(Relocation { name: name.clone(), offset: s.code.len(), width })
+    match width {
+        .Short => s.code.push(0)
+        _ => s.code.push_u16_le(0)
+    }
+}
+
+priv fn finish_sector(mut s: Sector) -> Vec<u8> fails { Invalid } {
+    if s.code.len() > 510 { fail Invalid { message: "BIOS loader exceeds one sector." } }
+    for link in s.links {
+        let target = s.labels.get(link.name) ?? fail Invalid { message: "Missing ${link.name}." }
+        let at = link.offset
+        match link.width {
+            .Address => s.code.put_u16_le(at, (0x7c00+target).to_u16())
+            .Near => s.code.put_u16_le(at, ((65536+target-at-2) % 65536).to_u16())
+            .Short => {
+                if target+128 < at+1 || target > at+128 { fail Invalid { message: "Short branch too far." } }
+                s.code[at] = ((512+target-at-1) % 256).to_u8()
+            }
+        }
+    }
+    s.code.resize_u8(510, 0)
+    s.code.push_u16_le(0xaa55)
+    s.code.clone()
+}
+
+priv const AX: u8 = 0
+priv const CX: u8 = 1
+priv const DX: u8 = 2
+priv const SP: u8 = 4
+priv const BP: u8 = 5
+priv const SI: u8 = 6
+priv const DI: u8 = 7
+
+priv fn word(mut s: Sector, reg: u8, value: u16) {
+    s.code.push(0xb8+reg)
+    s.code.push_u16_le(value)
+}
+
+priv fn wide(mut s: Sector, reg: u8, value: u32) {
+    op(mut s, [0x66, 0xb8+reg])
+    s.code.push_u32_le(value)
+}
+
+priv fn store32(mut s: Sector, addr: u16, value: u32) {
+    op(mut s, [0x66, 0xc7, 0x06])
+    s.code.push_u16_le(addr)
+    s.code.push_u32_le(value)
+}
+
+priv fn segments(mut s: Sector) {
+    op(mut s, [0x8e, 0xd8]) // DS from AX
+    op(mut s, [0x8e, 0xc0]) // ES from AX
+}
+
+priv fn read_chunks(mut s: Sector, dest: u32, count: u16) {
+    wide(mut s, DI, dest)
+    word(mut s, BP, count)
+    link_at(mut s, [0xe8], "load", .Near)
+}
+
+priv fn switch_mode(mut s: Sector, protected_mode: bool, dest: str) {
+    op(mut s, [0x0f, 0x20, 0xc0]) // Read CR0.
+    if protected_mode { op(mut s, [0x0c, 1]) } else { op(mut s, [0x24, 0xfe]) }
+    op(mut s, [0x0f, 0x22, 0xc0]) // Write CR0 and reload CS.
+    link_at(mut s, [0xea], dest)
+    s.code.push_u16_le(if protected_mode { 8 } else { 0 })
+    bind_at(mut s, dest)
+}

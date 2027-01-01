@@ -1,0 +1,85 @@
+namespace host
+
+priv const CMDLINE: str = "console=ttyS0 quiet panic=1 rdinit=/init -- bloody-linux-boot"
+priv const INITRD: u32 = 192 * 1024 * 1024
+
+priv fn bios_sector(plan: Layout) -> Vec<u8> fails { Invalid } {
+    let s = Sector {}
+    op(mut s, [0xfa])            // Disable interrupts while setting SS:SP.
+    op(mut s, [0x31, 0xc0])      // Zero AX.
+    op(mut s, [0x8e, 0xd0])
+    word(mut s, SP, 0x7c00)
+    segments(mut s)
+    op(mut s, [0xfc])
+    link_at(mut s, [0x88, 0x16], "drive")
+    op(mut s, [0xe4, 0x92])      // Enable A20 without resetting the CPU.
+    op(mut s, [0x0c, 2])
+    op(mut s, [0x24, 0xfe])
+    op(mut s, [0xe6, 0x92])
+    op(mut s, [0xfb])
+
+    read_chunks(mut s, 0x10000, 1)
+    link_at(mut s, [0x66, 0xc7, 6], "lba")
+    s.code.push_u32_le(plan.setup+1)
+    read_chunks(mut s, 0x100000, plan.kernel_chunks)
+    read_chunks(mut s, INITRD, plan.initrd_chunks)
+    linux_handoff(mut s, plan.initrd_size)
+    bios_transfer(mut s)
+    bios_error(mut s)
+    bios_data(mut s)
+    finish_sector(mut s)?
+}
+
+// Linux boot protocol, 16-bit setup at 1020:0000. Leave space below the
+// command line for the setup heap and the downward-growing stack.
+priv fn linux_handoff(mut s: Sector, size: u32) {
+    op(mut s, [0xfa, 0xfc])
+    word(mut s, AX, 0x1000)
+    op(mut s, [0x8e, 0xc0])
+    link_at(mut s, [0xb8+SI], "cmdline")
+    word(mut s, DI, 0xf000)
+    word(mut s, CX, (CMDLINE.len()+1).to_u16())
+    op(mut s, [0xf3, 0xa4])      // Copy the command line.
+    for field in [0xd8u8, 0xe0, 0xe8] { op(mut s, [0x8e, field]) }
+    op(mut s, [0xc6, 6, 0x10, 2, 0xff]) // Unassigned loader ID.
+    op(mut s, [0x80, 14, 0x11, 2, 0x80]) // Allow setup to use the heap.
+    store32(mut s, 0x218, INITRD)
+    store32(mut s, 0x21c, size)
+    op(mut s, [0xc7, 6])
+    s.code.push_u16_le(0x224)
+    s.code.push_u16_le(0xee00)
+    store32(mut s, 0x228, 0x1f000)
+    op(mut s, [0x8e, 0xd0])
+    word(mut s, SP, 0xf000)
+    s.code.push(0xea)
+    s.code.push_u16_le(0)
+    s.code.push_u16_le(0x1020)
+}
+
+priv fn bios_data(mut s: Sector) {
+    bind_at(mut s, "drive")
+    s.code.push(0)
+    bind_at(mut s, "message")
+    op(mut s, "Bloody Linux BIOS disk read failed.\r\n\0")
+    bind_at(mut s, "cmdline")
+    op(mut s, CMDLINE)
+    s.code.push(0)
+    while s.code.len() % 4 != 0 { s.code.push(0) }
+    bind_at(mut s, "packet")
+    s.code.push_u16_le(16)
+    bind_at(mut s, "count")
+    s.code.push_u16_le(64)
+    s.code.push_u16_le(0)
+    s.code.push_u16_le(0x2000)
+    bind_at(mut s, "lba")
+    s.code.push_u64_le(1)
+    while s.code.len() % 8 != 0 { s.code.push(0) }
+    let gdt = s.code.len()
+    s.code.push_u64_le(0)
+    s.code.push_u64_le(0x00009a000000ffff) // 16-bit code
+    s.code.push_u64_le(0x00cf92000000ffff) // flat data
+    s.code.push_u64_le(0x000092000000ffff) // 64 KiB data
+    bind_at(mut s, "gdtr")
+    s.code.push_u16_le(31)
+    s.code.push_u32_le(0x7c00+gdt.to_u32())
+}

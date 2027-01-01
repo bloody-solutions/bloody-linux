@@ -1,0 +1,79 @@
+namespace host
+
+// Read the archive independently of the packer. Keep only offsets into the
+// validated buffer. No entry is extracted or opened on the host filesystem.
+@derive(Copy)
+priv struct ArchiveBody { start: u64, end: u64 }
+
+priv fn archive_zero(bytes: [u8]) fails { Invalid } {
+    for b in bytes {
+        if b != 0 { fail Invalid { message: "Expected zero padding in newc." } }
+    }
+}
+
+priv fn archive_name(bytes: [u8]) -> str fails { Invalid } {
+    let name = std.text.from_utf8_slice(bytes) ?? fail Invalid { message: "Bad UTF-8 archive name." }
+    for part in name.split("/") {
+        if part.is_empty() || part == "." || part == ".." || part.len() > 255 {
+            fail Invalid { message: "Unsafe newc path component." }
+        }
+    }
+    for byte in bytes {
+        if byte < 32 || byte == 127 || byte == '\\' { fail Invalid { message: "Unsafe newc path." } }
+    }
+    move name
+}
+
+priv fn archive_fields(header: [u8]) -> [u64; 13] fails { Invalid } {
+    if !std.bytes.eq(header[0..6], "070701") { fail Invalid { message: "Wrong newc magic." } }
+    let fields: [u64; 13] = [0; 13]
+    for i in 0..13u64 {
+        for j in 0..8u64 {
+            let digit = std.enc.hex_nibble(header[6 + i * 8 + j]) ??
+                fail Invalid { message: "Non-hexadecimal newc field." }
+            fields[i] = fields[i] * 16 + digit.to_u64()
+        }
+    }
+    for i in [2u64, 3, 5, 7, 8, 12] {
+        if fields[i] != 0 { fail Invalid { message: "Unexpected newc metadata." } }
+    }
+    fields
+}
+
+priv fn archive_parse(data: [u8]) -> Map<str, ArchiveBody> fails { Invalid } {
+    if data.len % 512 != 0 { fail Invalid { message: "Unaligned archive length." } }
+    let tree: Map<str, ArchiveBody> = Map.new()
+    let last = ""
+    let at = 0u64
+    loop {
+        if data.len - at < 110 { fail Invalid { message: "Truncated newc header." } }
+        let fields = archive_fields(data[at..at + 110])?
+        at += 110
+        let count = fields[11]
+        if count < 2 || count > 4096 || count > data.len - at || data[at + count - 1] != 0 {
+            fail Invalid { message: "Missing or unterminated newc name." }
+        }
+        let name = archive_name(data[at..at + count - 1])?
+        at += count
+        let start = (at + 3) / 4 * 4
+        archive_zero(data[at..start])?
+        if fields[6] > data.len - start { fail Invalid { message: "Truncated body at $name." } }
+        let end = start + fields[6]
+        at = (end + 3) / 4 * 4
+        archive_zero(data[end..at])?
+        if name == "TRAILER!!!" {
+            if fields[0] != 0 || fields[1] != 0 || fields[4] != 1 || fields[6] != 0 ||
+                fields[9] != 0 || fields[10] != 0 {
+                fail Invalid { message: "Invalid newc trailer." }
+            }
+            archive_zero(data[at..data.len])?
+            return move tree
+        }
+        if fields[0] != tree.len() + 1 || std.text.cmp(last, name) != .Less || tree.len() == 4096 {
+            fail Invalid { message: "Unexpected archive entry number or order at $name." }
+        }
+        archive_metadata(name, fields)?
+        last = name.clone()
+        tree.insert(move name, ArchiveBody { start, end })
+    }
+}

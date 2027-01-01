@@ -1,0 +1,77 @@
+namespace host
+
+priv fn vm_session(mode: str, state: str, steps: Vec<(str, str)>)
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock }
+    fails { Invalid, std.sys.IoError } {
+    if mode == "run" { vm_drive(state)? }
+    let child = vm_start(vm_args(mode, false, state)?)?
+    defer std.sys.IoChild.abort(move child)
+    let pending = ""
+    let _ = vm_expect(mut child, mut pending, "Bloody Linux    0.1")?
+    let _ = vm_expect(mut child, mut pending, "Read-only system")?
+    let session = if mode == "run" { "Saved session" } else { "Live session" }
+    let _ = vm_expect(mut child, mut pending, session)?
+    let _ = vm_expect(mut child, mut pending, " > ")?
+    for (command, reply) in steps {
+        child.write_all("$command\n")?
+        let _ = vm_expect(mut child, mut pending, reply)?
+        if !reply.ends_with(" > ") { let _ = vm_expect(mut child, mut pending, " > ")? }
+    }
+    vm_off(mut child, mut pending, "Goodbye.\n")?
+}
+
+priv fn smoke() needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock }
+    fails { Invalid, std.sys.IoError } {
+    vm_session("live", "", [("verify", "ok  monitor"), ("calc 6 * 7", "\n42\n")])?
+    vm_session("direct", "", [
+        ("cat /etc/os-release", "PRETTY_NAME=\"Bloody Linux 0.1\""),
+        ("cat /proc/mounts", " / rootfs ro"),
+        ("verify", "ok  monitor"),
+        ("2", "App number or Enter"),
+        ("3", "+ monitor"),
+        ("3", "Switched to generation 1."),
+        ("4", "Setup number or Enter"),
+        ("", "Nothing changed."),
+        ("monitor", "monitor is off"),
+        ("setup", "Computer name"),
+        ("studio", "Save short notes"),
+        ("", "Work out sums"),
+        ("", "View memory"),
+        ("y", "Apply this setup?"),
+        ("n", "Nothing changed."),
+        ("setup", "Computer name"),
+        ("studio", "Save short notes"),
+        ("", "Work out sums"),
+        ("", "View memory"),
+        ("y", "Apply this setup?"),
+        ("y", "studio > "),
+        ("monitor", "MiB available"),
+        ("calc (2 + 3) * 4", "\n20\n"),
+        ("undo", "Switched to generation 1."),
+        ("draft office calc", "Draft saved."),
+        ("plan", "- notes"),
+        ("apply", "office > "),
+        ("apply", "No changes."),
+        ("history", "* 4  office  [calc]"),
+        ("switch 3", "studio > ")
+    ])?
+    let tmp = std.r#test.TempDir.with_prefix("linux-smoke-")?
+    defer std.r#test.TempDir.close_quiet(move tmp)
+    let state = std.path.join(tmp.path(), "scratch.img")
+    blank_disk(state)?
+    vm_session("run", state, [
+        ("name lab", "lab > "),
+        ("notes add first boot", "Saved note 1."),
+        ("add monitor", "+ monitor"),
+        ("remove notes", "- notes")
+    ])?
+    vm_session("run", state, [
+        ("status", "Generation 4  lab  [calc, monitor]"),
+        ("notes", "notes is off"),
+        ("undo", "Switched to generation 3."),
+        ("notes", "1. first boot"),
+        ("switch 1", "bloody-linux > "),
+        ("notes", "1. first boot")
+    ])?
+    std.sys.Stdio.write_out("PASS  BIOS, read-only root, live setup, apps, persistence and rollback\n")?
+}

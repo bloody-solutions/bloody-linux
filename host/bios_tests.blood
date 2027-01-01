@@ -1,0 +1,50 @@
+namespace host
+
+priv fn test_kernel() -> Vec<u8> {
+    let k = Vec.filled<u8>(65536, 0)
+    k.put_u16_le(0x1fe, 0xaa55)
+    k.put_u32_le(0x202, 0x53726448)
+    k.put_u16_le(0x206, 0x20c)
+    k[0x211] = 1
+    k[0x236] = 1
+    k.put_u32_le(0x214, 0x100000)
+    k.put_u32_le(0x22c, 0x7fffffff)
+    k.put_u32_le(0x1f4, 2048)
+    k[0x1f1] = 63
+    move k
+}
+
+test "BIOS layout pads kernel and initramfs independently" {
+    let k = test_kernel()
+    let plan = layout(k, 32769)?
+    assert plan.kernel_chunks == 1
+    assert plan.initrd_chunks == 2
+    let code = bios_sector(plan)?
+    assert code.len() == 512
+    assert std.bytes.load_u16_le(code, 510) == 0xaa55
+    assert (try layout(k, 0)).is_err()
+    assert (try layout(k, 33554433)).is_err()
+    k.put_u64_le(0x258, std.u64.MAX)
+    assert (try layout(k, 123)).is_err()
+}
+
+test "reject short setup, malformed headers and truncated protected payloads" {
+    let k = test_kernel()
+    assert (try layout(k.view_of()[..511], 42)).is_err()
+    for off in [0x1feu64, 0x202, 0x206, 0x211, 0x236, 0x216, 0x1f1] {
+        let copy = k.clone()
+        copy[off] = 0
+        assert (try layout(copy, 42)).is_err()
+    }
+    k.put_u32_le(0x1f4, 2049)
+    assert (try layout(k, 42)).is_err()
+}
+
+test "reject unresolved and out-of-range branches" {
+    let s = Sector {}
+    link_at(mut s, [0x74], "end", .Short)
+    assert (try finish_sector(mut s)).is_err()
+    for _i in 0..128 { s.code.push(0) }
+    bind_at(mut s, "end")
+    assert (try finish_sector(mut s)).is_err()
+}

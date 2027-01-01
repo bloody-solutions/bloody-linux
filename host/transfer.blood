@@ -1,0 +1,51 @@
+namespace host
+
+// BIOS reads only into a 32 KiB low memory buffer. Each iteration briefly
+// enters protected mode with a flat data descriptor to copy above 1 MiB.
+priv fn bios_transfer(mut s: Sector) {
+    bind_at(mut s, "load")
+    op(mut s, [0x66, 0x57, 0x55]) // Save EDI and BP.
+    link_at(mut s, [0xc7, 6], "count")
+    s.code.push_u16_le(64)
+    link_at(mut s, [0xb8+SI], "packet")
+    link_at(mut s, [0x8a, 0x16], "drive")
+    op(mut s, [0xb4, 0x42]) // Extended disk read
+    op(mut s, [0xcd, 0x13])
+    link_at(mut s, [0x72], "error", .Short)
+    op(mut s, [0x5d, 0x66, 0x5f])
+    link_at(mut s, [0x66, 0x83, 6], "lba")
+    s.code.push(64)
+    op(mut s, [0xfa])
+    link_at(mut s, [0x0f, 1, 0x16], "gdtr")
+    switch_mode(mut s, true, "copy")
+    word(mut s, AX, 16)
+    segments(mut s)
+    op(mut s, [0xfc])
+    wide(mut s, SI, 0x20000)
+    wide(mut s, CX, 8192)
+    op(mut s, [0x67, 0x66, 0xf3, 0xa5]) // REP copy, 32-bit addresses and data.
+    word(mut s, AX, 24)
+    segments(mut s)
+    switch_mode(mut s, false, "real")
+    op(mut s, [0x31, 0xc0])
+    segments(mut s)
+    op(mut s, [0xfb, 0x4d]) // Restore interrupts and decrement chunk count.
+    link_at(mut s, [0x75], "load", .Short)
+    op(mut s, [0xc3])
+}
+
+priv fn bios_error(mut s: Sector) {
+    bind_at(mut s, "error")
+    link_at(mut s, [0xb8+SI], "message")
+    word(mut s, DX, 0x3f8)
+    op(mut s, [0xfc])
+    bind_at(mut s, "print")
+    op(mut s, [0xac]) // Next character
+    op(mut s, [0x84, 0xc0])
+    link_at(mut s, [0x74], "stop", .Short)
+    op(mut s, [0xee])
+    link_at(mut s, [0xeb], "print", .Short)
+    bind_at(mut s, "stop")
+    op(mut s, [0xfa, 0xf4])
+    link_at(mut s, [0xeb], "stop", .Short)
+}

@@ -1,0 +1,93 @@
+namespace host
+
+priv const BUILD_RELEASE: str = "6.18.62"
+priv const BUILD_SOURCE_SHA: str = "490a7aedf1b355c565d3a6c05333ccccb5da82064eca46b590448a7099d7d651"
+
+priv fn build_source(base: str, temp: str) -> str
+    needs { std.sys.Fs, std.sys.Process } fails { Invalid, std.sys.IoError } {
+    let source = "linux-$BUILD_RELEASE"
+    let archive = "$source.tar.xz"
+    let path = "$base/$archive"
+    let cached = std.sys.Fs.exists(path)?
+    let input = if cached { path.clone() } else { "$temp/$archive" }
+    if !cached {
+        let url = "https://cdn.kernel.org/pub/linux/kernel/v6.x/$archive"
+        run("curl", ["-q", "-fSL", "--retry", "3", "--proto", "=https", "--max-filesize",
+            "268435456", "-o", input.clone(), url])?
+    }
+    let bytes = std.sys.Fs.read_regular_bounded_nofollow(input, 268435456)?
+    if std.enc.hex_32(std.crypto.sha256(bytes.view_of())) != BUILD_SOURCE_SHA {
+        fail Invalid { message: "Linux archive checksum mismatch for $archive" }
+    }
+    if !cached { std.sys.Fs.rename(input, path)? }
+    if !std.sys.Fs.exists("$base/$source")? {
+        run("tar", ["-xJf", path.clone(), "-C", temp.clone()])?
+        std.sys.Fs.rename("$temp/$source", "$base/$source")?
+    }
+    "$base/$source"
+}
+
+priv fn build_make(source: str, out: str, task: str, jobs: u64 = 1)
+    needs { std.sys.Process } fails { Invalid, std.sys.IoError } {
+    run("env", ["-u", "KCONFIG_CONFIG", "-u", "KCONFIG_ALLCONFIG", "make", "-C", source.clone(),
+        "O=$out", "ARCH=x86_64", "-j$jobs", task.clone()])?
+}
+
+priv fn build_config_text(path: str) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let data = std.sys.Fs.read_regular_bounded_nofollow(path, 4194304)?
+    data.to_str() ?? fail Invalid { message: "Expected UTF-8 kernel configuration" }
+}
+
+// Kconfig treats disabled options as comments. Keep their keys when
+// replacing tinyconfig defaults, then verify every request after olddefconfig.
+priv fn build_option(line: str) -> str {
+    if line.starts_with("CONFIG_") && line.contains("=") { return line.split("=")[0].clone() }
+    if line.starts_with("# CONFIG_") && line.ends_with(" is not set") { return line.split(" ")[1].clone() }
+    ""
+}
+
+priv fn build_overlay(base: str, fragment: str) -> str {
+    let wanted: Set<str> = Set.new()
+    for line in fragment.lines() {
+        let key = build_option(line)
+        if !key.is_empty() { let _ = wanted.insert(key) }
+    }
+    let merged = ""
+    for line in base.lines() {
+        if !wanted.contains(build_option(line)) { merged.push("$line\n") }
+    }
+    merged.push("$fragment\n")
+    move merged
+}
+
+priv fn linux_kernel() needs { std.sys.Fs, std.sys.Process, std.sys.Env }
+    fails { Invalid, std.sys.IoError } {
+    let jobs = std.num.parse_u64(std.sys.Env.var("JOBS") ?? "4") ?? 0
+    if jobs == 0 { fail Invalid { message: "JOBS must be a positive integer" } }
+    let fragment = build_config_text("kernel.config")?
+    std.sys.Fs.make_dir_all("build")?
+    let base = std.path.resolve("build")?
+    if base.contains(" ") || base.contains("\t") || base.contains("\n") {
+        fail Invalid { message: "Linux Kbuild needs a directory without spaces" }
+    }
+    let temp = "$base/.kernel-${std.sys.Process.pid()}"
+    std.sys.Fs.create_dir_mode(temp, 0o700)?
+    defer std.sys.Fs.remove_tree(temp) ?? ()
+    let source = build_source(base, temp)?
+    let out = "$base/kernel-$BUILD_RELEASE"
+    let config = "$out/.config"
+    std.sys.Fs.make_dir_all(out)?
+    build_make(source, out, "tinyconfig")?
+    let merged = build_overlay(build_config_text(config)?, fragment)
+    std.sys.Fs.write_atomic(config, merged)?
+    build_make(source, out, "olddefconfig")?
+    let effective = build_config_text(config)?.lines()
+    for line in fragment.lines() {
+        if !build_option(line).is_empty() && !effective.contains(line) {
+            fail Invalid { message: "Kernel configuration did not retain $line" }
+        }
+    }
+    build_make(source, out, "bzImage", jobs)?
+    let image = std.sys.Fs.read_regular_bounded_nofollow("$out/arch/x86/boot/bzImage", 134217728)?
+    std.sys.Fs.write_atomic("$base/bzImage", image.view_of())?
+}

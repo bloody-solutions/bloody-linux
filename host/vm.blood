@@ -1,0 +1,59 @@
+namespace host
+
+priv fn vm_drive(path: str) needs { std.sys.Fs } fails { Invalid } {
+    let bad = "Unrecognised state disk '$path'. Leaving it alone. Try live mode."
+    let info = std.sys.Fs.lstat(path) ?? fail Invalid { message: bad.clone() }
+    if info.kind != .File || info.len != 8388608 || info.nlink > 1 {
+        fail Invalid { message: bad.clone() }
+    }
+    let fd = std.sys.Fs.open(path, .ReadNonBlockNoFollow) ?? fail Invalid { message: bad.clone() }
+    defer std.sys.Fs.close(move fd) ?? ()
+    let hdr = std.sys.Fs.read_exact_at(fd, 1024, 132) ?? fail Invalid { message: bad.clone() }
+    if hdr[56] != 0x53 || hdr[57] != 0xef || hdr.slice(120, 132) != std.bytes.of_str("BLOODY_STATE") {
+        fail Invalid { message: bad.clone() }
+    }
+}
+
+priv fn vm_args(mode: str, bundled: bool, state: str) -> Vec<str>
+    needs { std.sys.Fs, std.sys.Env } fails { Invalid, std.sys.IoError } {
+    let source = if bundled { "boot" } else { "build" }
+    let args: Vec<str> = ["-machine", "pc", "-cpu", "max", "-m", "256M", "-display", "none",
+        "-nic", "none", "-monitor", "none", "-chardev", "stdio,id=console,signal=off",
+        "-serial", "chardev:console"]
+    if mode == "live" {
+        let disk = "$source/bloody-linux.img"
+        if !std.sys.Fs.exists(disk)? { fail Invalid { message: "Missing $disk. Run make disk." } }
+        args.append_move(["-drive", "file=$disk,format=raw,if=ide,snapshot=on", "-boot", "c"])
+        return move args
+    }
+    if mode != "run" && mode != "direct" { fail Invalid { message: "Choose run, live or direct." } }
+    let kernel = if bundled { "boot/bzImage" } else { kernel_path() }
+    if !std.sys.Fs.exists(kernel)? {
+        fail Invalid { message: "Missing $kernel. Run make kernel or set KERNEL to an x86-64 bzImage." }
+    }
+    let image = "$source/bloody-linux.cpio.gz"
+    if !std.sys.Fs.exists(image)? { fail Invalid { message: "Missing $image. Build the image first." } }
+    let boot = "console=ttyS0 quiet panic=1 rdinit=/init -- bloody-linux-boot"
+    if mode == "run" { boot.push(" saved") }
+    args.append_move(["-kernel", move kernel, "-initrd", move image, "-append", move boot])
+    if mode == "run" {
+        let path = state.replace(",", ",,")
+        args.append_move(["-drive", "if=virtio,format=raw,file=$path"])
+    }
+    move args
+}
+
+priv fn launch(mode: str, bundled: bool)
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process }
+    fails { Invalid, std.sys.IoError } {
+    let state = "./bloody-linux-data.img"
+    let args = vm_args(mode, bundled, state)?
+    if mode == "run" {
+        if (try std.sys.Fs.lstat(state)) is .Err(error) {
+            if error.kind != .NotFound { fail error }
+            blank_disk(state)?
+        }
+        vm_drive(state)?
+    }
+    run(vm_exe(), args)?
+}

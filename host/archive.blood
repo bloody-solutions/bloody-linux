@@ -1,0 +1,61 @@
+namespace host
+
+priv fn archive_metadata(name: str, fields: [u64; 13]) fails { Invalid } {
+    let mode: u64 = match name {
+        "init" => 0o100755
+        "dev/console" => 0o020600
+        "dev/null" => 0o020666
+        "state" | "root" => 0o040700
+        "tmp" => 0o041777
+        "bin" | "dev" | "etc" | "etc/apps" | "home" | "mnt" | "proc" | "run" | "store" |
+            "sys" | "usr" | "usr/bin" | "var" => 0o040755
+        _ => if name.starts_with("store/") { 0o100555 } else { 0o100644 }
+    }
+    let links: u64 = if (mode & 0o170000) == 0o040000 { 2 } else { 1 }
+    let major: u64 = match name { "dev/console" => 5, "dev/null" => 1, _ => 0 }
+    let minor: u64 = match name { "dev/console" => 1, "dev/null" => 3, _ => 0 }
+    if fields[1] != mode || fields[4] != links || fields[9] != major || fields[10] != minor ||
+        ((mode & 0o170000) != 0o100000 && fields[6] != 0) {
+        fail Invalid { message: "Wrong permissions, size or device numbers at $name." }
+    }
+}
+
+priv fn archive_elf(code: [u8]) fails { Invalid } {
+    if code.len < 64 || !std.bytes.eq(code[0..7], "\x7fELF\x02\x01\x01") ||
+        std.bytes.load_u16_le(code, 18) != 62 {
+        fail Invalid { message: "Expected an x86-64 ELF executable." }
+    }
+}
+
+priv fn archive_app(data: [u8], tree: Map<str, ArchiveBody>, app: str) fails { Invalid } {
+    let entry = tree.get("etc/apps/$app") ?? fail Invalid { message: "Missing $app catalogue entry." }
+    let name = data[entry.start..entry.end]
+    if name.len != 65 || name[64] != 10 { fail Invalid { message: "Invalid $app catalogue entry." } }
+    let id = std.text.from_utf8_slice(name[0..64]) ?? fail Invalid { message: "Bad app ID." }
+    if !std.enc.is_lower_hex(id) { fail Invalid { message: "Invalid $app digest." } }
+    let exe = tree.get("store/$id-$app") ?? fail Invalid { message: "Missing $app binary." }
+    let code = data[exe.start..exe.end]
+    archive_elf(code)?
+    if std.enc.hex_32(std.crypto.sha256(code)) != id {
+        fail Invalid { message: "Wrong SHA-256 for $app." }
+    }
+}
+
+priv fn verify_archive() needs { std.sys.Fs, std.sys.Stdio } fails { Invalid, std.sys.IoError } {
+    let file = std.sys.Fs.read_regular_bounded_nofollow("build/bloody-linux.cpio.gz", 33554432)?
+    let data = std.compress.gzip.decompress(file.view_of(), 134217728) ??
+        fail Invalid { message: "Invalid or oversized initramfs." }
+    let tree = archive_parse(data)?
+    for name in ["bin", "dev", "dev/console", "dev/null", "etc", "etc/apps", "etc/os-release",
+                 "home", "mnt", "proc", "root", "run", "state", "store", "sys", "tmp",
+                 "usr", "usr/bin", "var"] {
+        if !tree.contains(name) { fail Invalid { message: "Missing $name in initramfs." } }
+    }
+    let binaries = 0u64
+    for path in tree.keys_view() { if path.starts_with("store/") { binaries += 1 } }
+    if binaries != 3 { fail Invalid { message: "Expected exactly three store binaries." } }
+    let init = tree.get("init") ?? fail Invalid { message: "Missing init." }
+    archive_elf(data.view_of()[init.start..init.end])?
+    for app in ["notes", "calc", "monitor"] { archive_app(data, tree, app)? }
+    std.sys.Stdio.write_out("PASS  ${tree.len()} newc entries, devices, permissions and app digests\n")?
+}

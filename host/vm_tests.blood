@@ -1,0 +1,22 @@
+namespace host
+
+test "state validation accepts a fresh disk and rejects links, changed labels and truncation" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("vm-drive-")?
+        let root = temp.path()
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let path = std.path.join(root, "state")
+        let alias = std.path.join(root, "link")
+        blank_disk(path)?
+        vm_drive(path)?
+        std.sys.Fs.symlink("state", alias)?
+        assert (try vm_drive(alias)).is_err()
+        let fd = std.sys.Fs.open(path, .WriteOnlyNoFollow)?
+        defer std.sys.Fs.close_quiet(move fd)
+        assert std.sys.Fs.write_at(fd, 1144, "UNRECOGNISED")? == 12
+        assert (try vm_drive(path)).is_err()
+        std.sys.Fs.truncate(fd, 1)?
+        assert (try vm_drive(path)).is_err()
+        assert std.sys.Fs.lstat(path)?.len == 1
+    }
+}

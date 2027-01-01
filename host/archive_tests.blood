@@ -1,0 +1,61 @@
+namespace host
+
+priv fn archive_fixture(first: str, second: str) -> Vec<u8> {
+    let buf = std.bytes.Bytes.new()
+    let inode = 1u64
+    for name in [first.clone(), second.clone(), "TRAILER!!!"] {
+        let trailer = name == "TRAILER!!!"
+        buf.push_str("070701")
+        buf.push_hex(if trailer { 0 } else { inode }, 8, .Upper)
+        buf.push_hex(if trailer { 0 } else { 0o100644 }, 8, .Upper)
+        buf.push_str("00000000000000000000000100000000")
+        buf.push_hex(if trailer { 0 } else { 1 }, 8, .Upper)
+        buf.push_str("00000000000000000000000000000000")
+        buf.push_hex(name.len() + 1, 8, .Upper)
+        buf.push_str("00000000")
+        buf.push_str(name)
+        buf.push_byte(0)
+        while buf.len() % 4 != 0 { buf.push_byte(0) }
+        if !trailer { buf.push_str("x\0\0\0") }
+        inode += 1
+    }
+    while buf.len() % 512 != 0 { buf.push_byte(0) }
+    std.bytes.Bytes.into_vec(move buf)
+}
+
+test "newc reader rejects malformed paths, duplicates and unordered names" {
+    let good = archive_fixture("etc/a", "etc/b")
+    assert archive_parse(good)?.len() == 2
+    for bad in ["", "/tmp/file", "a//b", "a/", "a/../x", "..", "a/.", "a/\0b", "etc/a", "etc/z"] {
+        assert (try archive_parse(archive_fixture(bad, "etc/a"))).is_err()
+    }
+}
+
+test "newc reader checks lengths, every fixed field and padding before using offsets" {
+    let sample = archive_fixture("abc", "xyz")
+    assert archive_parse(sample)?.len() == 2
+    assert (try archive_parse(sample.view_of()[0..511])).is_err()
+    for i in [0u64, 6, 14, 22, 30, 38, 46, 54, 62, 70, 78, 86, 94, 102, 113, 114, 117, 511] {
+        let corrupt = sample.clone()
+        corrupt[i] = 'F'
+        assert (try archive_parse(corrupt)).is_err()
+    }
+    sample[54] = 'X'
+    assert (try archive_parse(sample)).is_err()
+}
+
+test "edited application bytes invalidate the catalogue digest" {
+    let code = Vec.filled<u8>(64, 0)
+    code.put_u32_le(0, 0x464c457f)
+    code.put_u32_le(4, 0x00010102)
+    code.put_u16_le(18, 62)
+    let id = std.enc.hex_32(std.crypto.sha256(code))
+    let buf = std.bytes.of_str("$id\n")
+    buf.append_move(move code)
+    let tree: Map<str, ArchiveBody> = Map.new()
+    tree.insert("etc/apps/calc", ArchiveBody { start: 0, end: 65 })
+    tree.insert("store/$id-calc", ArchiveBody { start: 65, end: 129 })
+    archive_app(buf, tree, "calc")?
+    buf[128] = 1
+    assert (try archive_app(buf, tree, "calc")).is_err()
+}
