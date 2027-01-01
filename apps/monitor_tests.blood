@@ -1,0 +1,17 @@
+namespace apps.monitor
+
+test "read real counter units, first uptime value and available memory" {
+    let info = "MemTotal:      262144 kB\nMemFree:  8192 kB\nMemAvailable:  65536 kB\n"
+    let report = summary("6.9.4\n", "93784.05 9100.44\n", info)?
+    assert report == "Linux 6.9.4\nUptime  1d 2h 3m 4s\nRAM     64 MiB available of 256 MiB"
+    assert uptime("0.04 0.02")? == 0
+}
+
+test "fail clearly when proc counters are absent, malformed or inconsistent" {
+    assert (try uptime("")).is_err()
+    assert (try uptime("no-time 2")).is_err()
+    assert (try uptime("0.xx 2")).is_err()
+    assert (try summary("linux", "0.00", "MemTotal: 10 kB")).is_err()
+    assert (try summary("linux", "0.00", "MemTotal: 10 kB\nMemAvailable: 20 kB")).is_err()
+    assert (try summary("linux", "0.00", "MemTotal: 20 B\nMemAvailable: 10 kB")).is_err()
+}

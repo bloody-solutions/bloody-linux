@@ -1,0 +1,87 @@
+namespace apps.calc
+
+priv struct Problem { priv message: str }
+
+priv fn skip_spaces(text: str, mut at: u64) {
+    while at < text.len() && std.text.is_ascii_space(text.byte(at)) { at += 1 }
+}
+
+priv fn bounded(value: f64) -> f64 fails { Problem } {
+    if !std.f64.is_finite(value) || std.f64.abs(value) > 9007199254740991.0 {
+        fail Problem { message: "Number too large." }
+    }
+    value
+}
+
+// Consume operators down to the requested precedence. Parsing the right side
+// one level tighter keeps subtraction and division left associative.
+priv fn expression(text: str, mut at: u64, minimum: u64, depth: u64) -> f64 fails { Problem } {
+    if depth > 32 { fail Problem { message: "Too many nested parentheses." } }
+    skip_spaces(text, mut at)
+    let negative = false
+    while at < text.len() && (text.byte(at) == '-' || text.byte(at) == '+') {
+        if text.byte(at) == '-' { negative = !negative }
+        at += 1
+        skip_spaces(text, mut at)
+    }
+    let left: f64 = 0.0
+    if at < text.len() && text.byte(at) == '(' {
+        at += 1
+        left = expression(text, mut at, 1, depth + 1)?
+        if at >= text.len() || text.byte(at) != ')' { fail Problem { message: "Missing ')'." } }
+        at += 1
+    } else {
+        let start = at
+        while at < text.len() && (std.text.is_ascii_digit(text.byte(at)) || text.byte(at) == '.') {
+            at += 1
+        }
+        if start == at { fail Problem { message: "Expected a number or '('." } }
+        let number = std.num.parse_f64(text[start..at]) catch {
+            std.Malformed { .. } => fail Problem { message: "Check the decimal point." }
+        }
+        left = bounded(number)?
+    }
+    if negative { left = -left }
+    while true {
+        skip_spaces(text, mut at)
+        if at == text.len() { break }
+        let op = text.byte(at)
+        let rank: u64 = match op {
+            '+' | '-' => 1
+            '*' | '/' => 2
+            _ => 0
+        }
+        if rank < minimum { break }
+        at += 1
+        let right = expression(text, mut at, rank + 1, depth + 1)?
+        if op == '/' && right == 0.0 { fail Problem { message: "Cannot divide by zero." } }
+        left = bounded(match op {
+            '+' => left + right
+            '-' => left - right
+            '*' => left * right
+            _ => left / right
+        })?
+    }
+    left
+}
+
+priv fn calculate(text: str) -> str fails { Problem } {
+    if text.is_empty() { fail Problem { message: "Try calc (2 + 3) * 4" } }
+    if text.len() > 512 { fail Problem { message: "Use up to 512 bytes." } }
+    let at: u64 = 0
+    let result = expression(text, mut at, 1, 0)?
+    if at != text.len() { fail Problem { message: "Unexpected input at byte ${at + 1}." } }
+    if result == 0.0 { return "0" }
+    let output = ""
+    std.text.push_f64_shortest_compact(mut output, result)
+    move output
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let line = std.text.join(std.os.args(), " ")
+    let answer = calculate(line) catch {
+        Problem { message } => { std.sys.Stdio.eprintln("calc: $message"); return 1 }
+    }
+    std.sys.Stdio.write_out("$answer\n")?
+    0
+}

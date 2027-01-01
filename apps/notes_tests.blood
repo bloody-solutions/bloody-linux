@@ -1,0 +1,39 @@
+namespace apps.notes
+
+test "number notes from one and preserve words and Unicode" {
+    let blank = edit("", [])?
+    assert blank.save.is_none()
+    assert blank.message.contains("No notes")
+    let one = edit("", ["add", "Brew", "tea"])?
+    let first = one.save ?? ""
+    assert first == "Brew tea\n"
+    let two = edit(first, ["add", "Café"])?
+    let second = two.save ?? ""
+    assert second == "Brew tea\nCafé\n"
+    let listing = edit(second, [])?
+    assert listing.message == "1. Brew tea\n2. Café"
+    assert listing.save.is_none()
+    let removed = edit(second, ["remove", "1"])?
+    let last = removed.save ?? ""
+    assert last == "Café\n"
+    assert (edit(last, ["remove", "1"])?.save ?? "missing") == ""
+}
+
+test "reject invalid selections and command injection into the notes file" {
+    let text = "one\ntwo\n"
+    assert (try edit(text, ["remove", "0"])).is_err()
+    assert (try edit(text, ["remove", "3"])).is_err()
+    assert (try edit(text, ["remove", "1", "2"])).is_err()
+    assert (try edit(text, ["add", "a\nb"])).is_err()
+    assert (try edit(text, ["add", " "])).is_err()
+    assert (try edit("one\n\ntwo\n", ["add", "three"])).is_err()
+}
+
+test "limit line length, note count and encoded size including newlines" {
+    let long = std.text.repeat("x", 1024)
+    assert (try edit("", ["add", "$long!"])).is_err()
+    let full = std.text.repeat("n\n", 256)
+    assert (try edit(full, ["add", "extra"])).is_err()
+    let large = std.text.repeat("$long\n", 63)
+    assert (try edit(large, ["add", long.clone()])).is_err()
+}
