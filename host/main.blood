@@ -17,6 +17,7 @@ priv fn dispatch(args: Vec<str>)
         "run" | "direct" | "live" => launch(args[0], false)?
         "bundled" => launch("run", true)?
         "bundled-live" => launch("live", true)?
+        "desktop" | "desktop-live" | "bundled-desktop" | "bundled-desktop-live" | "desktop-smoke" => open_desktop(args[0])?
         "smoke" => { verify_archive()?; smoke()? }
         "verify" => verify_archive()?
         "benchmark" => benchmark()?

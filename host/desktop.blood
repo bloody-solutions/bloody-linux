@@ -1,0 +1,33 @@
+namespace host
+
+// The native display process owns QEMU's serial pipes. Reuse the same image,
+// kernel and validated state device as the text console.
+priv fn desktop_args(mode: str, bundled: bool) -> Vec<str>
+    needs { std.sys.Fs, std.sys.Env } fails { Invalid, std.sys.IoError } {
+    let saved = mode == "desktop" || mode == "bundled-desktop"
+    let path = "./bloody-linux-data.img"
+    let args = vm_args(if saved { "run" } else { "direct" }, bundled, path)?
+    for i in 1..args.len() {
+        if args[i-1] == "-append" { args[i].push(" desktop") }
+    }
+    accelerate(mut args, std.sys.Env.var_non_empty("BLOODY_ACCEL") ?? "tcg")?
+    if saved {
+        if (try std.sys.Fs.lstat(path)) is .Err(err) {
+            if err.kind != .NotFound { fail err }
+            blank_disk(path)?
+        }
+        vm_drive(path)?
+    }
+    let kind = if saved { "saved" } else if mode == "desktop-smoke" { "test" } else { "live" }
+    let params: Vec<str> = [kind, vm_exe()]
+    params.append_move(move args)
+    params
+}
+
+priv fn open_desktop(mode: str)
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { Invalid, std.sys.IoError } {
+    let bundled = mode.starts_with("bundled-")
+    let target = if bundled { "./shell" } else { "./build/desktop" }
+    if !std.sys.Fs.exists(target)? { fail Invalid { message: "Missing $target. Build the desktop first." } }
+    run(target, desktop_args(mode, bundled)?)?
+}
