@@ -14,10 +14,10 @@ make smoke
 make run
 ```
 
-- `make` builds four static guest executables and a host packer. The [Blood build tool](host/build_image.blood) creates the app catalogue and compresses the initramfs into `build/bloody-linux.cpio.gz`.
+- `make` builds two static guest executables (`init` and `apps`) and a host packer. The [Blood build tool](host/build_image.blood) creates the app catalogue and compresses the initramfs into `build/bloody-linux.cpio.gz`.
 - `make check` runs the guest and host tests, type checks, lint and an independent [archive check](host/archive.blood). These checks work without a Linux kernel image or QEMU.
 - `make disk` builds the kernel when needed and writes `build/bloody-linux.img`. The [BIOS encoder](host/encoder.blood) resolves labels for the [loader](host/bios.blood). The [disk builder](host/disk.blood) checks setup headers and pads each transfer independently.
-- `make smoke` boots the BIOS disk, a direct live guest and two saved sessions on a temporary disk. It checks read-only mounts, setup, app activation, rollback and note persistence.
+- `make smoke` boots the BIOS disk, a direct live guest and four saved sessions on a temporary disk. It checks read-only mounts, setup, app activation, rollback, process statistics, note persistence and a reboot with over 64 saved generations.
 - `make run` saves changes in `bloody-linux-data.img`. Use `make live` for a disposable BIOS boot or `make direct` for a temporary direct kernel boot.
 - `make benchmark` compares the new disk initialiser to GNU gzip. See [measurements](BENCHMARKS.md).
 - `make clean` removes the build directory, including downloaded sources. It keeps the saved session.

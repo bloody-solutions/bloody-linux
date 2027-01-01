@@ -29,12 +29,13 @@ Choose **2** to toggle an app, **3** to undo the last change, **4** to restore a
 notes add Check the greenhouse
 add monitor
 monitor
+ps 1
 history
 undo
 notes
 ```
 
-The monitor turns off again. The note stays. Type `calc (2 + 3) * 4` to try the calculator. It uses floating-point arithmetic.
+The [process monitor](PROCESS.md) shows the CPU time and resident memory of the system shell. Undo turns monitoring off again. The note stays. Type `calc (2 + 3) * 4` to try the calculator. It uses floating-point arithmetic.
 
 ## Describe the whole setup
 
@@ -59,9 +60,15 @@ Running `apply` twice with the same configuration leaves the generation number u
 ## How Bloody Linux works
 
 - **System image.** A Blood packer builds a deterministic initramfs from an empty tree. Blood PID 1 enters a read-only bind mount and tests that a write fails. The only writable data locations are separate mounts. Use `cat /proc/mounts` to inspect them.
-- **Apps.** Three independent Blood executables ship in a read-only store with SHA-256 names. `verify` compares them to the image's catalogue. `add` and `remove` change availability locally. The catalogue is offline and fixed at build time.
+- **Apps.** Three Blood apps share a single static executable in a read-only store. Consecutive calls to the same app reuse its process. Switching apps or returning to the shell closes it before the next command. `verify` hashes the executable once and checks all three catalogue entries. `add` and `remove` change availability locally. The catalogue is offline and fixed at build time.
 - **Generations.** The manager validates input, publishes each new configuration as a read-only numbered file, then atomically switches a record containing current and previous numbers. If the current record is damaged, it tries the previous setup or the built-in generation 1.
 - **User data.** Saved sessions use a private virtio disk with a small ext2 filesystem mounted by Linux's ext4 driver. Live sessions use tmpfs. The launcher checks the data file before opening it.
+
+## Performance
+
+- [Boot and command measurements](PERFORMANCE.md) include VM startup, calculator launches and store verification.
+- [Long histories](PROFILES.md) use a recoverable index from generation 64. Short histories keep the original directory scan.
+- `BLOODY_ACCEL=kvm make run` uses hardware virtualisation on hosts with KVM access. The default is software emulation. Only software emulation was available for these tests.
 
 ## Scope
 
