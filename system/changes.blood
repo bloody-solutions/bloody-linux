@@ -1,0 +1,40 @@
+namespace bloody_linux
+
+priv fn profile_changes(before: Profile, after: Profile) -> str {
+    let changes: Vec<str> = []
+    if before.name != after.name { changes.push("name  ${before.name} -> ${after.name}") }
+    for app in catalogue() {
+        let old = before.apps.contains(app)
+        let new = after.apps.contains(app)
+        if old && !new { changes.push("- $app") }
+        if !old && new { changes.push("+ $app") }
+    }
+    std.text.join(changes, "\n")
+}
+
+priv fn requested_profile(base: str, words: Vec<str>, current: Profile) -> Profile
+    needs { std.sys.Fs } fails { ConfigError } {
+    let cmd = words[0]
+    if cmd == "apply" || cmd == "plan" {
+        let .Some(text) = profile_text("$base/wanted.conf") else {
+            fail ConfigError { message: "Save wanted.conf first (UTF-8, up to 4096 bytes)." }
+        }
+        return parse_profile(text)?
+    }
+    let arg = words[1]
+    if cmd == "name" {
+        if !profile_name_ok(arg) {
+            fail ConfigError { message: "Use 1-63 lowercase letters, digits or internal hyphens for the name." }
+        }
+        return Profile { name: arg.clone(), apps: current.apps.clone() }
+    }
+    if !catalogue().contains(arg) {
+        fail ConfigError { message: "Choose an app from notes, calc or monitor." }
+    }
+    let apps: Vec<str> = []
+    for app in catalogue() {
+        let enabled = if app == arg { cmd == "add" } else { current.apps.contains(app) }
+        if enabled { apps.push(app.clone()) }
+    }
+    Profile { name: current.name.clone(), apps }
+}

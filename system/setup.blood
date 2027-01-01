@@ -1,0 +1,83 @@
+namespace bloody_linux
+
+priv fn help() -> str {
+    std.text.join([
+        "START HERE",
+        "  setup                 Choose a name and apps, then preview and confirm",
+        "  status  /  apps       See your current setup or available apps",
+        "  add monitor           Turn on an app immediately. Try monitor next",
+        "  remove monitor        Turn it off. Your files stay put",
+        "  name studio           Rename this machine",
+        "",
+        "CHANGE YOUR MIND",
+        "  history               See saved setups. * is current, - is previous",
+        "  undo  /  switch 1     Go back one step or choose a saved setup",
+        "  config                Show the active configuration",
+        "  draft studio calc notes   Stage a name and a complete app list",
+        "  plan  /  apply        Preview or activate the staged setup",
+        "",
+        "USE THE SYSTEM",
+        "  calc (2 + 3) * 4      Evaluate a calculation",
+        "  notes add Buy milk    Save a line. Try notes or notes remove 1",
+        "  monitor               Show the kernel, memory and uptime",
+        "  ls DIR or cat PATH    List a folder or read a small text file",
+        "  verify                Check each app against the read-only catalogue",
+        "  off  /  reboot        Shut down or restart"
+    ], "\n")
+}
+
+priv fn prompt(label: str) -> Option<str> needs { std.sys.Stdio } {
+    say(label)
+    let input = std.bytes.Bytes.new()
+    if (std.sys.Stdio.read_in(mut input) ?? 0) == 0 { return .None }
+    let text = input.to_str() ?? return .None
+    .Some(text.trim())
+}
+
+priv fn draft(name: str, apps: Vec<str>) -> str needs { std.sys.Fs } {
+    if !profile_name_ok(name) { return "Use a short lowercase name such as studio." }
+    let list = profile_apps(apps) catch { ConfigError { message } => return message }
+    let p = Profile { name: name.clone(), apps: list }
+    std.sys.Fs.write_durable("/state/wanted.conf", profile_config(p), .Stable) ??
+        return "Could not save your draft. Your current setup is unchanged."
+    let changes = manage("/state", ["plan"])
+    "Draft saved.\n$changes\nUse apply when ready."
+}
+
+priv fn setup(current: Profile) -> str needs { std.sys.Stdio, std.sys.Fs } {
+    say("\n  Set up Bloody Linux     Enter keeps the current value. Type cancel to stop.\n")
+    let name = prompt("  Computer name [${current.name}] > ") ?? return "Cancelled."
+    if name == "cancel" { return "Cancelled." }
+    let target = if name.is_empty() { current.name.clone() } else { name.clone() }
+    if !profile_name_ok(target) { return "Try setup again with a lowercase name, such as studio." }
+    let apps: Vec<str> = []
+    for app in catalogue() {
+        let detail = match app {
+            "notes" => "Save short notes"
+            "calc" => "Work out sums"
+            _ => "View memory and uptime"
+        }
+        let enabled = current.apps.contains(app)
+        let hint = if enabled { "Y/n" } else { "y/N" }
+        while true {
+            let a = prompt("  $detail [$hint] > ") ?? return "Cancelled."
+            if a == "cancel" { return "Cancelled." }
+            if a.is_empty() {
+                if enabled { apps.push(app.clone()) }
+                break
+            }
+            if a == "yes" || a == "y" || a == "Y" { apps.push(app.clone()); break }
+            if a == "no" || a == "n" || a == "N" { break }
+            say("  Type y, n or cancel.\n")
+        }
+    }
+    let next = Profile { name: target, apps }
+    let changes = profile_changes(current, next)
+    if changes.is_empty() { return "Already set up this way." }
+    say("\n$changes\n")
+    let answer = prompt("  Apply this setup? [y/N] > ") ?? return "Cancelled."
+    if answer != "y" && answer != "yes" && answer != "Y" { return "Nothing changed." }
+    std.sys.Fs.write_durable("/state/wanted.conf", profile_config(next), .Stable) ??
+        return "Could not write your setup."
+    manage("/state", ["apply"])
+}
