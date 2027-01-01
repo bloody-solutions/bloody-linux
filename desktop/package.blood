@@ -1,0 +1,9 @@
+Package {
+    name: "desktop"
+    entry: "desktop.main"
+    toolchain: "0.0.30"
+    ffi: Ffi {
+        symbols: ["SDL_*", "cairo_*"]
+        linux: Link { libs: ["cairo", "SDL2"] }
+    }
+}

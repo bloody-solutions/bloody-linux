@@ -1,0 +1,73 @@
+namespace desktop
+
+priv fn layout_next(at: u64, length: u64, dir: i32) -> u64 {
+    if dir < 0 && at > 0 { return at - 1 }
+    if dir > 0 && at + 1 < length { return at + 1 }
+    at
+}
+
+priv fn layout_step(mut l: Layout, dir: i32) {
+    let row = l.rows[l.space]
+    let next = layout_next(row.cursor, row.length, dir)
+    if next == row.cursor { return }
+    l.rows[l.space].cursor = next
+    layout_reveal(mut l)
+}
+
+priv fn layout_reorder(mut l: Layout, dir: i32) {
+    let row = l.rows[l.space].clone()
+    let next = layout_next(row.cursor, row.length, dir)
+    if next == row.cursor { return }
+    let app = row.ids[row.cursor]
+    let other = row.ids[next]
+    if l.partner[app] != other {
+        layout_split(mut l, app)
+        layout_split(mut l, other)
+    }
+    row.ids[row.cursor] = other
+    row.ids[next] = app
+    row.cursor = next
+    l.rows[l.space] = move row
+    l.full = false
+    layout_reveal(mut l)
+}
+
+priv fn layout_split(mut l: Layout, app: u64) {
+    let other = l.partner[app]
+    if other == 6 { return }
+    l.partner[other] = 6
+    l.partner[app] = 6
+}
+
+// Two tiles share a column. Splitting restores their independent widths.
+priv fn layout_stack(mut l: Layout) {
+    let row = l.rows[l.space]
+    if row.length < 2 { return }
+    let app = row.ids[row.cursor]
+    let next = if row.cursor + 1 < row.length { row.cursor + 1 } else { row.cursor - 1 }
+    let other = row.ids[next]
+    if l.partner[app] < 6 {
+        layout_split(mut l, app)
+    } else {
+        layout_split(mut l, other)
+        l.partner[app] = other
+        l.partner[other] = app
+    }
+    l.full = false
+    layout_reveal(mut l)
+}
+
+priv fn layout_resize(mut l: Layout) {
+    let row = l.rows[l.space]
+    if row.length == 0 { return }
+    let lower = layout_lower(l, row, row.cursor)
+    let app = if lower { row.ids[row.cursor - 1] } else { row.ids[row.cursor] }
+    let w = l.widths[app]
+    l.widths[app] = if w < 610 { 610 } else if w < 870 { 870 } else { 450 }
+    l.full = false
+    layout_reveal(mut l)
+}
+
+priv fn layout_full(mut l: Layout) {
+    if layout_focus(l) != 6 { l.full = !l.full }
+}

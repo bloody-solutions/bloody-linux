@@ -1,0 +1,80 @@
+namespace desktop
+
+priv fn bar(mut f: Frame,s: Desk) needs { Draw } {
+    let g = f.g
+    let c = f.accent
+    plate(g,24,17,92,49,24)
+    drop(g,33,24,34)
+    symbol(g,"search",90,41,TEXT)
+    hit(mut f,24,17,92,49,"launcher")
+    let width = s.l.count.to_i32()*36+30
+    plate(g,126,17,width,49,24)
+    for i in 0..s.l.count {
+        let px = 159+i.to_i32()*36
+        if i==s.l.space { box(g,px-18,25,36,33,16,c) }
+        if i==s.l.count-1 && i != s.l.space {
+            symbol(g,"plus",px,41,SOFT)
+        } else {
+            centre(g,px,31,"${i+1}",15,if i==s.l.space { DARK } else { TEXT },1)
+        }
+        hit(mut f,px-18,20,36,42,"space",i)
+    }
+    let focus = layout_focus(s.l)
+    if focus<6 {
+        let x = 136+width
+        plate(g,x,17,66+text_width(g,app_name(focus),15,1),49,24)
+        icon(g,focus,x+13,29,25,c)
+        label(g,x+48,31,app_name(focus),15,TEXT,1)
+        hit(mut f,x,17,66+text_width(g,app_name(focus),15,1),49,"overview")
+    }
+    plate(g,611,17,218,49,24)
+    symbol(g,"clock",637,41,c)
+    centre(g,737,30,s.clock.stamp,16,TEXT,1)
+    hit(mut f,611,17,218,49,"clock")
+    plate(g,1100,17,196,49,24)
+    circle(g,1125,41,12,0x48424d)
+    Draw.new_path(g)
+    Draw.arc(g,1125.0,41.0,10.5,-1.571,-1.571+6.283*s.used.to_f64()/s.total.to_f64())
+    Draw.line_width(g,3.0)
+    ink(g,c)
+    Draw.stroke(g)
+    circle(g,1125,41,8,DARK)
+    label(g,1148,31,"${s.used} MiB",15,TEXT,1)
+    line(g,1224,29,1224,53,1,SOFT,0.26)
+    label(g,1239,31,s.load,15,0x98e7ca,2)
+    hit(mut f,1100,17,196,49,"open",2)
+    plate(g,1306,17,110,49,24)
+    symbol(g,"sliders",1334,41,TEXT)
+    symbol(g,"power",1386,41,c)
+    line(g,1360,29,1360,53,1,SOFT,0.26)
+    hit(mut f,1306,17,54,49,"quick")
+    hit(mut f,1360,17,56,49,"power")
+}
+
+priv fn dock(mut f: Frame,s: Desk) needs { Draw } {
+    if !s.show_dock { return }
+    let g = f.g
+    plate(g,471,815,498,72,29)
+    symbol(g,"overview",509,851,f.accent)
+    hit(mut f,480,821,58,60,"overview")
+    line(g,542,833,542,868,1,SOFT,0.25)
+    let ids = [0u64,5,1,3,2,4]
+    for i in 0..6u64 {
+        let id = ids[i]
+        let x = 585+i.to_i32()*68
+        let over = s.mx>=x-31 && s.mx<x+31 && s.my>=820 && s.my<885
+        if over { box(g,x-29,821,58,57,17,TEXT,0.09) }
+        let size = if over { 50i32 } else { 44i32 }
+        icon(g,id,x-size/2,848-size/2,size,f.accent)
+        if layout_space(s.l,id) < 7 {
+            let active = layout_focus(s.l)==id
+            let w = if active { 17i32 } else { 5i32 }
+            box(g,x-w/2,876,w,4,2,if active { f.accent } else { SOFT })
+        }
+        hit(mut f,x-31,820,62,65,"open",id)
+        if over && s.overlay.is_empty() {
+            plate(g,x-64,776,128,34,16)
+            centre(g,x,783,app_name(id),14,TEXT,1)
+        }
+    }
+}

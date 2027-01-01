@@ -1,0 +1,72 @@
+namespace desktop
+
+priv fn folder(g: u64,x: i32,y: i32,size: i32,c: u32) needs { Draw } {
+    Draw.save(g)
+    Draw.translate(g,x.to_f64(),y.to_f64())
+    Draw.scale(g,size.to_f64()/64.0,size.to_f64()/64.0)
+    box(g,1,10,26,22,6,c,0.65)
+    box(g,1,15,62,38,6,c,0.72)
+    box(g,6,19,52,15,3,TEXT)
+    clip(g,1,22,62,33,6)
+    gradient(g,1,22,62,35,c,shade(c))
+    box(g,1,22,62,1,0,0xffffff,0.3)
+    unclip(g)
+    Draw.restore(g)
+}
+
+priv fn shade(c: u32) -> u32 {
+    ((c & 0xfefefe) >> 1) + ((c & 0xfcfcfc) >> 2)
+}
+
+priv fn icon(g: u64,id: u64,x: i32,y: i32,size: i32,accent: u32) needs { Draw } {
+    Draw.save(g)
+    Draw.translate(g,x.to_f64(),y.to_f64())
+    Draw.scale(g,size.to_f64()/48.0,size.to_f64()/48.0)
+    let c: u32 = match id {
+        0 => 0x595569, 1 => 0xffc575, 2 => 0x48cbbe, 3 => 0xa39aff, 4 => 0xa5adbf, _ => accent
+    }
+    if id == 5 {
+        folder(g,0,0,48,c)
+        Draw.restore(g)
+        return
+    }
+    clip(g,1,1,46,46,13)
+    gradient(g,1,1,46,46,c,if id == 0 { 0x232231 } else { shade(c) })
+    unclip(g)
+    stroke_box(g,1,1,46,46,13,TEXT,0.28)
+    Draw.line_cap(g,1)
+    match id {
+        0 => {
+            line(g,12,15,21,24,3,TEXT)
+            line(g,21,24,12,33,3,TEXT)
+            line(g,25,33,36,33,3,accent)
+        }
+        1 => {
+            box(g,10,9,28,30,4,0xfff8df)
+            for i in 0..3i32 { line(g,15,17+i*6,if i==2 { 26 } else { 33 },17+i*6,2,0xa05e3f) }
+        }
+        2 => {
+            line(g,7,26,15,26,3,DARK)
+            line(g,15,26,20,12,3,DARK)
+            line(g,20,12,27,36,3,DARK)
+            line(g,27,36,32,22,3,DARK)
+            line(g,32,22,40,22,3,DARK)
+        }
+        3 => {
+            box(g,10,9,28,8,2,0xf5ebff)
+            for i in 0..3i32 {
+                for j in 0..2i32 { circle(g,14+i*10,25+9*j,3,0x352446) }
+            }
+        }
+        4 => {
+            for i in 0..3i32 {
+                let v = 13+11*i
+                line(g,11,v,37,v,3,0x31303f)
+                circle(g,if i==1 { 30 } else { 18 },v,5,0x31303f)
+                circle(g,if i==1 { 30 } else { 18 },v,2,0xf6f1ff)
+            }
+        }
+        _ => ()
+    }
+    Draw.restore(g)
+}

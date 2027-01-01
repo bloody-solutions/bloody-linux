@@ -1,0 +1,90 @@
+namespace desktop
+
+// SDL2 keycodes for non-printable keys include the scancode mask.
+priv const INPUT_LEFT: i32 = 0x40000050
+priv const INPUT_RIGHT: i32 = 0x4000004f
+priv const INPUT_UP: i32 = 0x40000052
+priv const INPUT_DOWN: i32 = 0x40000051
+priv const INPUT_F1: i32 = 0x4000003a
+priv const INPUT_LGUI: i32 = 0x400000e3
+priv const INPUT_RGUI: i32 = 0x400000e7
+
+priv fn input_enter(key: i32) -> bool {
+    key == 13 || key == 0x40000058
+}
+
+priv fn input_space(mut s: Desk, dir: i32) {
+    let n = layout_next(s.l.space, s.l.count, dir)
+    layout_goto(mut s.l, n)
+}
+
+priv fn input_shortcut(mut s: Desk, e: Event) {
+    let h = e.key == INPUT_LEFT || e.key == INPUT_RIGHT
+    let v = e.key == INPUT_UP || e.key == INPUT_DOWN
+    if e.repeated && !(h || v) { return }
+    if e.key == 32 { overlay(mut s, "launcher"); return }
+    if e.key == 'o' { overlay(mut s, "overview"); return }
+    if input_enter(e.key) { open_app(mut s, 0); return }
+    if e.key == 'e' { open_app(mut s, 5); return }
+    if e.key >= '1' && e.key <= '7' {
+        overlay(mut s, "")
+        layout_goto(mut s.l, (e.key - '1').to_u64())
+        return
+    }
+    let dir = if e.key == INPUT_LEFT || e.key == INPUT_UP { -1i32 } else { 1i32 }
+    if h || v {
+        if s.overlay != "overview" { overlay(mut s, "") }
+        if h && e.shift { layout_reorder(mut s.l, dir) }
+        else if h { layout_step(mut s.l, dir) }
+        else if e.shift { layout_move(mut s.l, dir) }
+        else { input_space(mut s, dir) }
+        return
+    }
+    if !s.overlay.is_empty() { return }
+    match e.key {
+        'q' => {
+            let id = layout_focus(s.l)
+            layout_close(mut s.l, id)
+        }
+        'f' => layout_full(mut s.l)
+        's' => layout_stack(mut s.l)
+        'r' => layout_resize(mut s.l)
+        _ => ()
+    }
+}
+
+priv fn keyboard(mut s: Desk, e: Event) {
+    let gui = e.key == INPUT_LGUI || e.key == INPUT_RGUI
+    if e.kind == "keyup" {
+        if gui && s.super_tap { overlay(mut s, "launcher") }
+        s.super_tap = false
+        return
+    }
+    if e.kind != "key" && e.kind != "text" { return }
+    if e.kind == "key" && gui {
+        if !e.repeated { s.super_tap = !e.alt && !e.shift && !e.ctrl }
+        return
+    }
+    s.super_tap = false
+    if e.kind == "key" && e.key == 27 {
+        if !s.overlay.is_empty() { overlay(mut s, "") }
+        else if s.l.full { layout_full(mut s.l) }
+        else if layout_focus(s.l) == 5 && !s.viewing.is_empty() { file_up(mut s) }
+        return
+    }
+    if e.kind == "key" && e.key == INPUT_F1 {
+        if !e.repeated { overlay(mut s, "help") }
+        return
+    }
+    if e.alt || e.super_key {
+        if e.kind == "key" { input_shortcut(mut s, e) }
+    } else if s.overlay == "launcher" {
+        input_launcher(mut s, e)
+    } else if s.overlay == "overview" {
+        if e.key == INPUT_UP { input_space(mut s, -1) }
+        if e.key == INPUT_DOWN { input_space(mut s, 1) }
+        if input_enter(e.key) { overlay(mut s, "") }
+    } else if s.overlay.is_empty() {
+        input_field(mut s, e)
+    }
+}

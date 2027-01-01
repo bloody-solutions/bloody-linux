@@ -1,0 +1,65 @@
+namespace desktop
+
+priv fn file_row_size(w: i32) -> i32 { (w-34)/117 }
+priv fn file_height(h: i32) -> i32 { if h >= 700 { 112 } else { 96 } }
+
+priv fn files_view(mut f: Frame,s: Desk,t: Tile) needs { Draw } {
+    let g = f.g
+    let x = t.x+22
+    let y = t.y+74
+    let w = t.w-44
+    let bottom = t.y+t.h-45
+    box(g,x,y,39,39,12,PLATE)
+    symbol(g,"back",x+19,y+19,TEXT)
+    hit(mut f,x,y,39,39,"parent")
+    box(g,x+48,y,w-94,39,12,0x0f0f15)
+    folder(g,x+60,y+7,24,f.accent)
+    let path = if s.viewing.is_empty() { s.path.clone() }
+        else if s.path=="/" { "/${s.viewing}" } else { "${s.path}/${s.viewing}" }
+    label(g,x+96,y+9,fit(g,path,w-160,15,2),15,TEXT,2)
+    hit(mut f,x+48,y,w-94,39,"root")
+    box(g,x+w-37,y,37,39,12,PLATE)
+    centre(g,x+w-18,y+3,"↻",24,TEXT)
+    hit(mut f,x+w-37,y,37,39,"refresh",5)
+    let cols = file_row_size(t.w)
+    let size = (w+10)/cols
+    let h = file_height(t.h)
+    let first = s.scroll[5]
+    let count = s.names.len()
+    let caption = if count == 1 { "1 item" } else { "$count items" }
+    clip(g,x-4,y+56,w+8,bottom-y-64)
+    if !s.viewing.is_empty() {
+        caption = "Read only"
+        for i in first..s.preview.len().to_i32() {
+            let cy = y+60+(i-first)*24
+            if cy >= bottom { break }
+            label(g,x+6,cy,fit(g,s.preview[i.to_u64()],w-12,15,2),15,TEXT,2)
+        }
+    } else {
+        for i in first*cols..count.to_i32() {
+            let cy = y+57+(i/cols-first)*h
+            if cy >= bottom-10 { break }
+            let left = x-5+(i%cols)*size
+            let name = s.names[i.to_u64()]
+            let mid = left+size/2
+            let is_dir = name.ends_with("/")
+            let short = if is_dir { name[0..name.len()-1].clone() } else { name.clone() }
+            if s.mx>=left && s.mx<left+size && s.my>=cy && s.my<cy+h {
+                box(g,left+4,cy,size-8,h-3,13,f.accent,0.12)
+            }
+            if is_dir { folder(g,mid-30,cy+4,60,f.accent) }
+            else {
+                box(g,mid-19,cy+10,38,47,5,0xe5e2ef)
+                for k in 0..3i32 { line(g,mid-11,cy+23+k*7,mid+11,cy+23+k*7,2,0x776b8a) }
+            }
+            centre(g,mid,cy+67,fit(g,short,size-14,15),15,TEXT)
+            hit(mut f,left+4,cy,size-8,if cy+h>bottom { bottom-cy } else { h },"file",i.to_u64())
+        }
+        if count == 0 { centre(g,x+w/2,y+79,"Empty folder",16,SOFT) }
+    }
+    unclip(g)
+    line(g,x,bottom,x+w,bottom,1,TEXT,0.08)
+    label(g,x+4,bottom+12,caption,13,SOFT)
+    let mode = if s.saved { "Saved session" } else { "Live session" }
+    label(g,x+w-text_width(g,mode,13)-5,bottom+12,mode,13,SOFT)
+}

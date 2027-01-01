@@ -1,0 +1,59 @@
+namespace desktop
+
+priv fn shortcuts(g: u64,c: u32) needs { Draw } {
+    plate(g,410,97,620,696,24)
+    label(g,446,125,"Keyboard shortcuts",23,TEXT,1)
+    label(g,446,170,"Use Super or Alt as Mod.",16,c)
+    let rows = [
+        ("Mod + Space","Search applications"),("Mod + Enter / E","Terminal / Files"),
+        ("Mod + ← →","Focus previous or next tile"),("Mod + ↑ ↓","Change workspace"),
+        ("Mod + Shift + ← →","Reorder columns"),("Mod + Shift + ↑ ↓","Move to another workspace"),
+        ("Mod + R / F","Resize / maximise"),("Mod + S","Stack or split"),
+        ("Mod + O","Overview"),("Mod + Q","Close a window"),
+        ("Mod + 1 ... 7","Jump to a workspace"),("F1 / Esc","Shortcuts / Dismiss")
+    ]
+    for i in 0..12u64 {
+        let y = 217+46*i.to_i32()
+        box(g,444,y,204,36,9,TEXT,0.07)
+        label(g,456,y+7,rows[i].0,15,TEXT,2)
+        label(g,674,y+7,rows[i].1,16,TEXT)
+    }
+}
+
+priv fn overlays(mut f: Frame,s: Desk) needs { Draw } {
+    let g = f.g
+    if !s.toast.is_empty() && s.expiry>s.tick {
+        let notice = s.toast.split("\n")[0]
+        let msg = fit(g,notice,598,16)
+        let w = 46+text_width(g,msg,16)
+        plate(g,720-w/2,742,w,47,23)
+        centre(g,720,753,msg,16,TEXT)
+    }
+    let kind = s.overlay
+    if kind.is_empty() { return }
+    hit(mut f,0,0,1440,900,"dismiss")
+    let alpha = if kind=="overview" { 0.86 } else if kind=="quick" || kind=="clock" { 0.18 } else { 0.62 }
+    box(g,0,0,1440,900,0,0x07050f,alpha)
+    match kind {
+        "launcher" => launcher(mut f,s)
+        "quick" => quick(mut f,s)
+        "clock" => calendar(g,s,f.accent)
+        "overview" => overview(mut f,s)
+        "help" => shortcuts(g,f.accent)
+        "power" => {
+            plate(g,473,332,494,236,26)
+            hit(mut f,473,332,494,236,"panel")
+            centre(g,720,372,"Shut down Bloody Linux?",23,TEXT,1)
+            let msg = if s.saved { "Your notes and setups stay on disk." }
+                else { "Changes in this live session will be lost." }
+            centre(g,720,425,msg,16,SOFT)
+            for i in 0..2i32 {
+                let x = 512+216*i
+                box(g,x,481,200,49,22,if i==0 { PLATE } else { f.accent })
+                centre(g,x+100,493,if i==0 { "Cancel" } else { "Shut down" },16,if i==0 { TEXT } else { DARK },1)
+                hit(mut f,x,481,200,49,if i==0 { "dismiss" } else { "off" })
+            }
+        }
+        _ => ()
+    }
+}

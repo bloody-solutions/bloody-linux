@@ -1,0 +1,71 @@
+namespace desktop
+
+priv fn overlay(mut s: Desk, name: str) {
+    s.overlay = if s.overlay == name { "" } else { name.clone() }
+    s.query = ""
+    s.choice = 0
+}
+
+priv fn open_app(mut s: Desk, id: u64) {
+    overlay(mut s, "")
+    layout_open(mut s.l, id)
+    if id == 5 && s.viewing.is_empty() { post(mut s, "files", "ls ${s.path}") }
+    if id == 2 && enabled(s, 2) { post(mut s, "ps", "ps") }
+}
+
+priv fn submit(mut s: Desk, id: u64) {
+    if id > 3 || !enabled(s, id) { return }
+    let text = s.input[id].trim()
+    if text.is_empty() { return }
+    s.input[id] = ""
+    s.scroll[id] = 0
+    if id == 1 { post(mut s, "edit", "notes add $text"); return }
+    if id == 3 { post(mut s, "calc", "calc $text"); return }
+    if id != 0 { return }
+    s.log_width = 0
+    s.history.push(text.clone())
+    if s.history.len() > 100 { s.history = s.history.slice(1, s.history.len()) }
+    s.recall = 0
+    s.draft = ""
+    match text {
+        "clear" => { s.log = []; s.fetch = false }
+        "fetch" => { s.log = []; s.fetch = true; post(mut s, "stats", "stats") }
+        "off" => overlay(mut s, "power")
+        "exit" => layout_close(mut s.l, 0)
+        "setup" | "settings" => open_app(mut s, 4)
+        "?" | "help" => {
+            s.log.push("❯ help")
+            s.log.push("fetch   ls /etc   cat /etc/os-release   ps   stats   verify")
+            s.log.push("calc 2 + 3   notes add Hello   status   history   setup   off")
+            s.log.push("add monitor   remove monitor   undo   name desk   switch 1")
+            s.log.push("draft desk calc notes   plan   apply   config   apps   clear")
+        }
+        _ => { s.log.push("❯ $text"); post(mut s, "log", text) }
+    }
+}
+
+priv fn change_app(mut s: Desk, id: u64) {
+    if id < 1 || id > 3 { return }
+    let verb = if enabled(s, id) { "remove" } else { "add" }
+    post(mut s, "change", "$verb ${package_name(id)}")
+}
+
+priv fn file_action(mut s: Desk, i: u64) {
+    if i >= s.names.len() { return }
+    let name = s.names[i]
+    let prefix = if s.path == "/" { "" } else { s.path.clone() }
+    let path = "$prefix/$name"
+    if name.ends_with("/") {
+        post(mut s, "files", "ls ${path[0..path.len()-1]}")
+    } else {
+        s.viewing = name.clone()
+        s.scroll[5] = 0
+        post(mut s, "view", "cat $path")
+    }
+}
+
+priv fn file_up(mut s: Desk) {
+    if !s.viewing.is_empty() { s.viewing = ""; s.scroll[5] = 0; return }
+    let path = std.path.parent(s.path) ?? "/"
+    post(mut s, "files", "ls $path")
+}

@@ -1,0 +1,89 @@
+namespace desktop
+
+// Paper, binding rings and a pencil in the active accent colour.
+priv fn notebook(g: u64, x: i32, y: i32, c: u32) needs { Draw } {
+    Draw.save(g)
+    Draw.translate(g,x.to_f64(),y.to_f64())
+    circle(g,0,0,77,c,0.045)
+    circle(g,0,0,61,c,0.055)
+    Draw.save(g)
+    Draw.rotate(g,-0.16)
+    box(g,-40,-40,76,94,12,DARK,0.6)
+    box(g,-40,-45,76,94,12,c)
+    box(g,-34,-43,68,88,10,0xffeee6)
+    line(g,-22,-43,-22,44,1,c,0.6)
+    for i in 0..5i32 { line(g,-16,-18+i*11,19,-18+i*11,2,0x897680,0.5) }
+    for i in 0..4i32 {
+        circle(g,-22+i*14,-33,4,0xbeaba8)
+        line(g,-22+i*14,-50,-22+i*14,-33,4,0x655667)
+    }
+    Draw.restore(g)
+    Draw.translate(g,37.0,12.0)
+    Draw.rotate(g,0.67)
+    box(g,-9,-41,18,77,5,DARK,0.35)
+    box(g,-7,-45,14,77,5,c)
+    box(g,-7,-36,14,5,0,0x604953)
+    line(g,3,-27,3,23,2,0xffffff,0.45)
+    ink(g,0xffddbc)
+    Draw.move_to(g,-7.0,28.0)
+    Draw.line_to(g,7.0,28.0)
+    Draw.line_to(g,0.0,43.0)
+    Draw.fill(g)
+    Draw.restore(g)
+}
+
+priv fn notes_view(mut f: Frame, s: Desk, t: Tile) needs { Draw } {
+    let g = f.g
+    let x = t.x+22
+    let w = t.w-44
+    let y = t.y+76
+    let field = t.y+t.h-76
+    let n = s.notes.len()
+    let heading = if n == 1 { "1 note" } else { "$n notes" }
+    label(g,x,y,heading,16,TEXT,1)
+    let mode = if s.saved { "Saved locally" } else { "Live session" }
+    label(g,x+w-text_width(g,mode,14),y+1,mode,14,SOFT)
+    if n == 0 {
+        let cx = t.x+t.w/2
+        let cy = (field+y)/2 + if t.h < 450 { -13 } else { 70 }
+        if t.h >= 450 { notebook(g,cx,cy-116,f.accent) }
+        centre(g,cx,cy,"No notes yet",21,TEXT,1)
+        centre(g,cx,cy+35,"Type a line below and press Enter.",15,SOFT)
+    }
+    let first = if s.scroll[1] > 0 { s.scroll[1] } else { 0 }
+    let room = (field-y-38)/61
+    for i in 0..room {
+        let offset = (first+i).to_u64()
+        if offset >= n { break }
+        let index = n-offset
+        let row = s.notes[index-1]
+        let top = y+38+i*61
+        box(g,x,top,w,53,13,PLATE)
+        let prefix = "$index. "
+        let start = if row.starts_with(prefix) { prefix.len() } else { 0u64 }
+        label(g,x+16,top+15,fit(g,row[start..].clone(),w-72,16),16,TEXT)
+        if start == 0 { continue }
+        let dx = x+w-27
+        if s.mx > dx-19 && s.mx < dx+19 && s.my > top+7 && s.my < top+45 {
+            circle(g,dx,top+26,17,f.accent,0.14)
+        }
+        line(g,dx-5,top+21,dx+5,top+31,2,SOFT)
+        line(g,dx-5,top+31,dx+5,top+21,2,SOFT)
+        hit(mut f,dx-19,top+7,38,38,"delete",index)
+    }
+    box(g,x,field,w,58,18,PLATE)
+    let text = s.input[1]
+    let width = text_width(g,text,16)
+    let start = if width > w-86 { x+w-70-width } else { x+16 }
+    clip(g,x+16,field,w-77,58)
+    if text.is_empty() { label(g,x+19,field+18,"Write a note",16,SOFT) }
+    else { label(g,start,field+18,text,16,TEXT) }
+    if layout_focus(s.l) == 1 { line(g,start+width+1,field+19,start+width+1,field+39,2,f.accent) }
+    unclip(g)
+    let cx = x+w-29
+    circle(g,cx,field+29,20,f.accent,if text.trim().is_empty() { 0.4 } else { 1.0 })
+    line(g,cx,field+22,cx,field+36,2,DARK)
+    line(g,cx-7,field+29,cx,field+22,2,DARK)
+    line(g,cx+7,field+29,cx,field+22,2,DARK)
+    hit(mut f,cx-21,field+8,42,42,"submit",1)
+}

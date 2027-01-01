@@ -1,0 +1,44 @@
+namespace desktop
+
+priv fn launch(args: Vec<str>)
+    needs { std.sys.Process, std.sys.Stdio, std.sys.Clock, Draw }
+    fails { LinkError, std.sys.IoError } {
+    if args.len()<3 || (args[0]!="test" && args[0]!="saved" && args[0]!="live") {
+        fail LinkError { message: "Start via the Bloody Linux launcher." }
+    }
+    let display = screen_open() ?? fail LinkError { message: "No SDL2 display available." }
+    defer screen_close(display)
+    let g = display.g
+    gradient(g,0,0,1440,900,0x211926,0x0b0913)
+    drop(g,665,333,110)
+    centre(g,720,477,"Starting Bloody Linux",23,TEXT,1)
+    if !present(display) { fail LinkError { message: "Cannot initialise display." } }
+    let cmd = std.sys.command(args[1])
+    cmd.args = args.slice(2,args.len())
+    cmd.args.push("-no-reboot")
+    let opts = std.sys.SpawnOptions.piped()
+    opts.stderr = .Inherit
+    let child = std.sys.spawn_io(cmd,opts)?
+    defer std.sys.IoChild.abort(move child)
+    let _ = read_frame(mut child,true)?
+    let s = initial(args[0]=="saved")
+    flush(mut s,mut child)?
+    if args[0]=="test" { demo(display,mut s,mut child)? }
+    else { interact(display,mut s,mut child)? }
+    child.write_all("off\n")?
+    if child.wait_within(10000000000)? != .Some(std.sys.Exit.Code { code: 0 }) {
+        fail LinkError { message: "Guest shutdown failed." }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { Draw, std.sys.Host } {
+        try {
+            launch(std.os.args())?
+            0
+        } catch {
+            LinkError { message } => { std.sys.Stdio.eprintln("Desktop: $message"); 1 }
+            std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("Desktop: $path ($kind)"); 1 }
+        }
+    }
+}

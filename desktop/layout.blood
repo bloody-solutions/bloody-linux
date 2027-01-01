@@ -1,0 +1,85 @@
+namespace desktop
+
+// Six single-instance apps bound the number of occupied rows to six.
+// A seventh slot always leaves room for an empty workspace at the bottom.
+priv struct Strip {
+    ids: [u64; 6] = [6; 6]
+    length: u64 = 0
+    cursor: u64 = 0
+    offset: i32 = 0
+}
+
+priv struct Layout {
+    space: u64 = 0
+    count: u64 = 1
+    full: bool = false
+    rows: [Strip; 7] = [Strip {}, Strip {}, Strip {}, Strip {}, Strip {}, Strip {}, Strip {}]
+    widths: [i32; 6] = [788, 610, 870, 450, 610, 586]
+    partner: [u64; 6] = [6; 6]
+}
+
+priv fn layout_new() -> Layout {
+    let l = Layout {}
+    layout_open(mut l, 0)
+    layout_open(mut l, 5)
+    layout_open(mut l, 0)
+    layout_goto(mut l, 1)
+    layout_open(mut l, 2)
+    layout_goto(mut l, 0)
+    l
+}
+
+priv fn layout_space(l: Layout, app: u64) -> u64 {
+    for s in 0..l.count {
+        for i in 0..l.rows[s].length {
+            if l.rows[s].ids[i] == app { return s }
+        }
+    }
+    7
+}
+
+priv fn layout_focus(l: Layout) -> u64 {
+    let row = l.rows[l.space].clone()
+    if row.length == 0 { 6 } else { row.ids[row.cursor] }
+}
+
+priv fn layout_goto(mut l: Layout, space: u64) {
+    if space >= l.count || space == l.space { return }
+    l.space = space
+    l.full = false
+}
+
+priv fn layout_open(mut l: Layout, app: u64) {
+    if app >= 6 || layout_focus(l) == app { return }
+    l.full = false
+    let at = layout_space(l, app)
+    if at < l.count {
+        l.space = at
+        for i in 0..l.rows[at].length {
+            if l.rows[at].ids[i] == app { l.rows[at].cursor = i; break }
+        }
+    } else {
+        layout_insert(mut l, app)
+    }
+    layout_reveal(mut l)
+}
+
+priv fn layout_insert(mut l: Layout, app: u64) {
+    let row = l.rows[l.space].clone()
+    let pos = row.cursor
+    if row.length == 0 {
+        l.count += 1
+    } else {
+        pos += 1
+        if pos < row.length && row.ids[pos] == l.partner[row.ids[row.cursor]] { pos += 1 }
+    }
+    let i = row.length
+    while i > pos {
+        row.ids[i] = row.ids[i - 1]
+        i -= 1
+    }
+    row.ids[pos] = app
+    row.cursor = pos
+    row.length += 1
+    l.rows[l.space] = row
+}

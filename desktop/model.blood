@@ -1,0 +1,92 @@
+namespace desktop
+
+priv struct Request { kind: str, cmd: str }
+
+priv struct Desk {
+    l: Layout
+    clock: Calendar
+    saved: bool
+    running: bool = true
+    overlay: str = ""
+    query: str = ""
+    choice: u64 = 0
+    theme: u64 = 0
+    motion: bool = true
+    show_dock: bool = true
+    toast: str = ""
+    expiry: u64 = 0
+    tick: u64 = 0
+    queue: Vec<Request> = []
+    machine: str = "bloody-linux"
+    generation: str = "1"
+    enabled: [bool; 3] = [true, false, true]
+    used: u64 = 0
+    total: u64 = 1
+    uptime: u64 = 0
+    load: str = "0.00"
+    kernel: str = ""
+    path: str = "/"
+    names: Vec<str> = []
+    viewing: str = ""
+    contents: Vec<str> = []
+    log: Vec<str> = []
+    history: Vec<str> = []
+    recall: u64 = 0
+    super_tap: bool = false
+    draft: str = ""
+    fetch: bool = true
+    calc: str = ""
+    notes: Vec<str> = []
+    processes: Vec<str> = []
+    profiles: Vec<str> = []
+    input: [str; 6] = ["", "", "", "", "", ""]
+    scroll: [i32; 6] = [0; 6]
+    output: Vec<str> = []
+    preview: Vec<str> = []
+    file_width: i32 = 0
+    log_width: i32 = 0
+    mx: i32 = -1
+    my: i32 = -1
+}
+
+priv fn app_name(id: u64) -> str {
+    match id {
+        0 => "Terminal"
+        1 => "Notes"
+        2 => "System"
+        3 => "Calculator"
+        4 => "Settings"
+        5 => "Files"
+        _ => "Desktop"
+    }
+}
+
+priv fn package_name(id: u64) -> str {
+    match id { 1 => "notes", 2 => "monitor", 3 => "calc", _ => "" }
+}
+
+priv fn enabled(s: Desk, id: u64) -> bool {
+    id < 1 || id > 3 || s.enabled[id-1]
+}
+
+priv fn post(mut s: Desk, kind: str, cmd: str) {
+    s.queue.push(Request { kind: kind.clone(), cmd: cmd.clone() })
+}
+
+priv fn notify(mut s: Desk, msg: str) {
+    s.toast = msg.clone()
+    s.expiry = s.tick + 2800
+}
+
+priv fn sessions(mut s: Desk) {
+    post(mut s, "status", "status")
+    post(mut s, "profiles", "history")
+}
+
+priv fn initial(saved: bool) -> Desk needs { std.sys.Clock } {
+    let s = Desk { l: layout_new(), clock: wall_clock(), saved }
+    post(mut s, "stats", "stats")
+    post(mut s, "files", "ls /")
+    sessions(mut s)
+    s
+}

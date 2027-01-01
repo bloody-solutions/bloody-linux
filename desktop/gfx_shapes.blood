@@ -1,0 +1,73 @@
+namespace desktop
+
+priv fn component(c: u32) -> f64 { (c & 255).to_f64() / 255.0 }
+
+priv fn ink(g: u64, colour: u32, alpha: f64 = 1.0) needs { Draw } {
+    Draw.set_rgba(g, component(colour >> 16), component(colour >> 8), component(colour), alpha)
+}
+
+priv fn round_path(g: u64, x: i32, y: i32, w: i32, h: i32, radius: i32) needs { Draw } {
+    Draw.new_path(g)
+    if w <= 0 || h <= 0 { return }
+    if radius <= 0 {
+        Draw.rectangle(g, x.to_f64(), y.to_f64(), w.to_f64(), h.to_f64())
+        return
+    }
+    let r = radius.to_f64()
+    if r * 2.0 > w.to_f64() { r = w.to_f64() / 2.0 }
+    if r * 2.0 > h.to_f64() { r = h.to_f64() / 2.0 }
+    let left = x.to_f64() + r
+    let right = (x+w).to_f64() - r
+    let top = y.to_f64() + r
+    let bottom = (y+h).to_f64() - r
+    let quarter = 1.5707963267948966
+    Draw.arc(g, right, top, r, -quarter, 0.0)
+    Draw.arc(g, right, bottom, r, 0.0, quarter)
+    Draw.arc(g, left, bottom, r, quarter, 2.0*quarter)
+    Draw.arc(g, left, top, r, 2.0*quarter, 3.0*quarter)
+    Draw.close_path(g)
+}
+
+priv fn box(g: u64, x: i32, y: i32, w: i32, h: i32, r: i32, colour: u32, alpha: f64 = 1.0)
+    needs { Draw } {
+    round_path(g, x, y, w, h, r)
+    ink(g, colour, alpha)
+    Draw.fill(g)
+}
+
+priv fn line(g: u64, x1: i32, y1: i32, x2: i32, y2: i32, width: i32, colour: u32, alpha: f64 = 1.0)
+    needs { Draw } {
+    Draw.new_path(g)
+    let offset = if width % 2 == 1 { 0.5 } else { 0.0 }
+    Draw.move_to(g, x1.to_f64()+offset, y1.to_f64()+offset)
+    Draw.line_to(g, x2.to_f64()+offset, y2.to_f64()+offset)
+    Draw.line_width(g, width.to_f64())
+    ink(g, colour, alpha)
+    Draw.stroke(g)
+}
+
+priv fn circle(g: u64, x: i32, y: i32, r: i32, colour: u32, alpha: f64 = 1.0) needs { Draw } {
+    Draw.new_path(g)
+    Draw.arc(g, x.to_f64(), y.to_f64(), r.to_f64(), 0.0, 6.283185307179586)
+    ink(g, colour, alpha)
+    Draw.fill(g)
+}
+
+priv fn clip(g: u64, x: i32, y: i32, w: i32, h: i32, r: i32 = 0) needs { Draw } {
+    Draw.save(g)
+    round_path(g, x, y, w, h, r)
+    Draw.clip(g)
+}
+
+priv fn unclip(g: u64) needs { Draw } { Draw.restore(g) }
+
+priv fn gradient(g: u64, x: i32, y: i32, w: i32, h: i32, top: u32, bottom: u32) needs { Draw } {
+    let p = Draw.pattern_create_linear(0.0, y.to_f64(), 0.0, (y+h).to_f64())
+    Draw.add_color_stop(p, 0.0, component(top >> 16), component(top >> 8), component(top), 1.0)
+    Draw.add_color_stop(p, 1.0, component(bottom >> 16), component(bottom >> 8), component(bottom), 1.0)
+    Draw.set_source(g, p)
+    Draw.pattern_destroy(p)
+    Draw.new_path(g)
+    Draw.rectangle(g, x.to_f64(), y.to_f64(), w.to_f64(), h.to_f64())
+    Draw.fill(g)
+}

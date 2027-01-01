@@ -1,0 +1,83 @@
+namespace desktop
+
+priv fn keypad_press(mut s: Desk,k: u64) {
+    let labels = keypad()
+    if k >= labels.len() { return }
+    let ch = labels[k]
+    if ch == "=" { submit(mut s,3) }
+    else if ch == "C" { s.input[3] = ""; s.calc = "" }
+    else if ch == "Back" { let _ = input_edit(mut s.input[3],Event { kind: "key", key: 8 },1024) }
+    else if s.input[3].len()<512 { s.input[3].push(ch) }
+}
+
+priv fn click(mut s: Desk,op: str,arg: u64) {
+    match op {
+        "open" => open_app(mut s,arg)
+        "focus" => layout_open(mut s.l,arg)
+        "x" => layout_close(mut s.l,arg)
+        "full" => { layout_open(mut s.l,arg); layout_full(mut s.l) }
+        "resize" => { layout_open(mut s.l,arg); layout_resize(mut s.l) }
+        "launcher" | "overview" | "quick" | "power" | "help" | "clock" => overlay(mut s,op)
+        "settings" => open_app(mut s,4)
+        "space" | "new" => {
+            layout_goto(mut s.l,arg)
+            overlay(mut s,if op=="space" { "" } else { "launcher" })
+        }
+        "theme" => s.theme = arg
+        "motion" => s.motion = !s.motion
+        "dock" => s.show_dock = !s.show_dock
+        "dismiss" => overlay(mut s,"")
+        "off" => s.running = false
+        "root" => post(mut s,"files","ls /")
+        "parent" => file_up(mut s)
+        "file" => file_action(mut s,arg)
+        "refresh" => {
+            if arg==5 && s.viewing.is_empty() { post(mut s,"files","ls ${s.path}") }
+            else if arg==5 {
+                let base = if s.path=="/" { "" } else { s.path.clone() }
+                post(mut s,"view","cat $base/${s.viewing}")
+            } else if arg==2 { post(mut s,"ps","ps") }
+        }
+        "toggle" => change_app(mut s,arg)
+        "submit" => submit(mut s,arg)
+        "delete" => post(mut s,"edit","notes remove $arg")
+        "calc" => keypad_press(mut s,arg)
+        "undo" => post(mut s,"change","undo")
+        "restore" => {
+            if arg>=s.profiles.len() { return }
+            let words = std.text.split_whitespace(s.profiles[arg])
+            for w in words {
+                if (std.num.parse_u64(w) ?? 0) > 0 { post(mut s,"change","switch $w"); break }
+            }
+        }
+        _ => ()
+    }
+}
+
+priv fn pointer(mut s: Desk,f: Frame,e: Event) {
+    s.super_tap = false
+    if e.kind == "wheel" { wheel(mut s,e); return }
+    if e.kind != "down" && e.kind != "move" { return }
+    s.mx = e.x
+    s.my = e.y
+    let (op,arg) = pick(f,e.x,e.y)
+    if e.kind == "move" { return }
+    if e.button==3 {
+        if s.overlay.is_empty() { overlay(mut s,"launcher") } else { overlay(mut s,"") }
+        return
+    }
+    if e.button!=1 { return }
+    if s.overlay.is_empty() && e.y>=81 && e.y<807 && op!="launcher" {
+        if e.x<20 || e.x>=1420 { return }
+        // Use the tile actually under the pointer while columns are sliding.
+        let i = f.hits.len()
+        while i>0 {
+            i -= 1
+            let h = f.hits[i]
+            if h.op!="focus" || e.x<h.x || e.x>=h.x+h.w || e.y<h.y || e.y>=h.y+h.h { continue }
+            if op!="x" { layout_open(mut s.l,h.arg) }
+            break
+        }
+    }
+    click(mut s,op,arg)
+}

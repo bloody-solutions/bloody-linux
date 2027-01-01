@@ -1,0 +1,74 @@
+namespace desktop
+
+@derive(Copy)
+priv struct Tile {
+    app: u64
+    x: i32
+    y: i32
+    w: i32
+    h: i32
+}
+
+priv fn layout_lower(l: Layout, row: Strip, i: u64) -> bool {
+    i > 0 && l.partner[row.ids[i]] == row.ids[i-1]
+}
+
+// Keep the old viewport if the focused column already fits. Moving one
+// column into view must preserve every other column's width.
+priv fn layout_reveal(mut l: Layout) {
+    let row = l.rows[l.space]
+    let x = 0i32
+    let offset = row.offset
+    for i in 0..row.length {
+        if layout_lower(l, row, i) { continue }
+        let w = l.widths[row.ids[i]]
+        if row.cursor == i || (row.cursor == i + 1 && l.partner[row.ids[i]] != 6) {
+            if x < offset { offset = x }
+            if x + w > offset + 1392 { offset = x + w - 1392 }
+        }
+        x += w + 18
+    }
+    let overflow = x - 18 - 1392
+    if overflow <= 0 { offset = overflow / 2 }
+    else if offset > overflow { offset = overflow }
+    else if offset < 0 { offset = 0 }
+    l.rows[l.space].offset = offset
+}
+
+priv fn layout_cell(l: Layout, row: Strip, i: u64, mut x: i32) -> Tile {
+    let app = row.ids[i]
+    let lower = layout_lower(l, row, i)
+    let w = l.widths[if lower { row.ids[i-1] } else { app }]
+    let h: i32 = if l.partner[app] == 6 { 716 } else { 349 }
+    let y: i32 = if lower { 453 } else { 86 }
+    let tile = Tile { app, x, y, w, h }
+    if lower || l.partner[app] == 6 { x += w + 18 }
+    tile
+}
+
+priv fn layout_tiles(l: Layout, space: u64) -> Vec<Tile> {
+    let tiles: Vec<Tile> = []
+    if space >= l.count { return [] }
+    if l.full && space == l.space {
+        tiles.push(Tile { app: layout_focus(l), x: 24, y: 86, w: 1392, h: 716 })
+        return move tiles
+    }
+    let row = l.rows[space]
+    let x = 24 - row.offset
+    for i in 0..row.length { tiles.push(layout_cell(l, row, i, mut x)) }
+    move tiles
+}
+
+// Stop at the first matching cell. No tile list allocation on pointer input.
+priv fn layout_hit(l: Layout, x: i32, y: i32) -> u64 {
+    if x < 24 || x >= 1416 || y < 86 || y >= 802 { return 6 }
+    if l.full { return layout_focus(l) }
+    let row = l.rows[l.space]
+    let left = 24 - row.offset
+    for i in 0..row.length {
+        if left > x { break }
+        let t = layout_cell(l, row, i, mut left)
+        if x < t.x + t.w && y >= t.y && y < t.y + t.h { return t.app }
+    }
+    6
+}

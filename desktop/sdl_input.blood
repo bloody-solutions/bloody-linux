@@ -1,0 +1,76 @@
+namespace desktop
+
+priv struct Event {
+    kind: str = "none"
+    key: i32 = 0
+    x: i32 = 0
+    y: i32 = 0
+    dx: i32 = 0
+    dy: i32 = 0
+    button: i32 = 0
+    text: str = ""
+    ctrl: bool = false
+    shift: bool = false
+    alt: bool = false
+    super_key: bool = false
+    repeated: bool = false
+}
+
+// SDL2's event union occupies 56 bytes on Linux x86-64. Decode signed
+// fields explicitly, including negative positions in the letterbox margins.
+priv fn event_int(buf: [u8], at: u64) -> i32 {
+    let n = std.bytes.load_u32_le(buf, at)
+    if n <= 0x7fffffff { n.to_i32() } else { (n.to_i64() - 4294967296).to_i32() }
+}
+
+priv fn decode_event(buf: [u8], modifiers: i32) -> Event {
+    let code = std.bytes.load_u32_le(buf, 0)
+    let e = Event {}
+    let mask = modifiers
+    match code {
+        0x100 => e.kind = "quit"
+        0x200 => e.kind = if buf[12] == 14 { "quit" } else { "redraw" }
+        0x300 | 0x301 => {
+            e.kind = if code == 0x300 { "key" } else { "keyup" }
+            e.key = event_int(buf, 20)
+            mask = std.bytes.load_u16_le(buf, 24).to_i32()
+            e.repeated = buf[13] != 0
+        }
+        0x303 => {
+            e.kind = "text"
+            let end = 12u64
+            while end < 44 && buf[end] != 0 { end += 1 }
+            e.text = std.text.from_utf8_slice(buf[12..end]) ?? ""
+        }
+        0x400 | 0x401 | 0x402 => {
+            e.x = event_int(buf, 20)
+            e.y = event_int(buf, 24)
+            if code == 0x400 {
+                e.kind = "move"
+                e.dx = event_int(buf, 28)
+                e.dy = event_int(buf, 32)
+            } else {
+                e.kind = if code == 0x401 { "down" } else { "up" }
+                e.button = buf[16].to_i32()
+            }
+        }
+        0x403 => {
+            e.kind = "wheel"
+            let sign = if event_int(buf, 24) == 1 { -1i32 } else { 1i32 }
+            e.dx = sign * event_int(buf, 16)
+            e.dy = sign * event_int(buf, 20)
+        }
+        _ => return e
+    }
+    e.shift = (mask & 3) != 0
+    e.ctrl = (mask & 0xc0) != 0
+    e.alt = (mask & 0x300) != 0
+    e.super_key = (mask & 0xc00) != 0
+    e
+}
+
+priv fn poll(ms: i32 = 0) -> Event needs { Draw } {
+    let buf: [u8; 56] = [0; 56]
+    if Draw.wait_event(mut buf, ms) != 1 { return Event {} }
+    decode_event(buf, Draw.modifiers())
+}

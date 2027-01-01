@@ -1,0 +1,73 @@
+namespace desktop
+
+priv fn stop(p: u64, at: f64, c: u32, a: f64 = 1.0) needs { Draw } {
+    Draw.add_color_stop(p,at,component(c>>16),component(c>>8),component(c),a)
+}
+
+// A curled drop. Use the same normalised shape for the terminal and bar.
+priv fn drop(g: u64, x: i32, y: i32, size: i32) needs { Draw } {
+    let factor = size.to_f64()/100.0
+    Draw.save(g)
+    Draw.translate(g,x.to_f64(),y.to_f64())
+    Draw.scale(g,factor,factor)
+    Draw.new_path(g)
+    Draw.move_to(g,55.0,1.0)
+    Draw.curve_to(g,49.0,21.0,11.0,40.0,11.0,63.0)
+    Draw.curve_to(g,11.0,85.0,30.0,99.0,50.0,99.0)
+    Draw.curve_to(g,76.0,99.0,89.0,81.0,89.0,61.0)
+    Draw.curve_to(g,89.0,37.0,66.0,25.0,55.0,1.0)
+    let p = Draw.pattern_create_linear(25.0,27.0,74.0,94.0)
+    stop(p,0.0,0xff99a6)
+    stop(p,0.3,0xff536a)
+    stop(p,0.72,0xed2045)
+    stop(p,1.0,0x910e36)
+    Draw.set_source(g,p)
+    Draw.pattern_destroy(p)
+    Draw.fill(g)
+    Draw.move_to(g,55.0,1.0)
+    Draw.curve_to(g,68.0,36.0,33.0,49.0,33.0,71.0)
+    Draw.curve_to(g,33.0,85.0,44.0,95.0,56.0,98.5)
+    Draw.curve_to(g,80.0,96.0,90.0,78.0,89.0,61.0)
+    Draw.curve_to(g,89.0,37.0,66.0,25.0,55.0,1.0)
+    let q = Draw.pattern_create_linear(72.0,24.0,31.0,83.0)
+    stop(q,0.0,0xff7a7a)
+    stop(q,0.45,0xf22753)
+    stop(q,1.0,0x990c35)
+    Draw.set_source(g,q)
+    Draw.pattern_destroy(q)
+    Draw.fill(g)
+    Draw.move_to(g,71.0,44.0)
+    Draw.curve_to(g,71.0,62.0,38.0,77.0,56.0,98.5)
+    Draw.curve_to(g,78.0,94.0,88.0,69.0,71.0,44.0)
+    let shine = Draw.pattern_create_linear(60.0,52.0,70.0,98.0)
+    stop(shine,0.0,0xffb19c)
+    stop(shine,0.4,0xff596c)
+    stop(shine,1.0,0xf31d4d,0.1)
+    Draw.set_source(g,shine)
+    Draw.pattern_destroy(shine)
+    Draw.fill(g)
+    Draw.restore(g)
+}
+
+priv fn backdrop(theme: u64) -> u64 needs { Draw } {
+    let surface = Draw.surface(0,1440,900)
+    let g = Draw.create(surface)
+    let palette: [u32; 4] = match theme {
+        1 => [0x120e2c, 0x41278b, 0x9056eb, 0xe7d2ff]
+        2 => [0x021626, 0x05475d, 0x03a4a8, 0xbff9db]
+        _ => [0x130d22, 0x711030, 0xe91e4f, 0xffb398]
+    }
+    gradient(g,0,0,1440,900,palette[0],palette[1])
+    for i in 0..1050u64 {
+        let v = (i*7919+71)*(i*53+313)
+        let x = (v%1440).to_i32()
+        let y = ((v/13)%900).to_i32()
+        box(g,x,y,1,1,0,TEXT,0.08+(i%9).to_f64()*0.039)
+    }
+    ribbon(g,palette,-315.0,0.20)
+    ribbon(g,palette,-100.0,-0.11)
+    ribbon(g,palette,210.0,0.04)
+    ribbon(g,palette,375.0,-0.085)
+    Draw.destroy(g)
+    surface
+}

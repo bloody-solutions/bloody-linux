@@ -1,0 +1,62 @@
+namespace desktop
+
+// Reproduce with BLOOD_CPU=generic blood bench -k layout --samples 9 --warmup-ms 100 --min-ms 30
+// Blood 0.0.30, Linux 6.18.64 x86-64, AMD EPYC 9V45, median ns per 64 probes.
+// Direct walk 2740.7 and 2700.4. Materialising tiles 7983.3 and 9079.8.
+// Both use identical positions. This measures hit testing only, excluding rendering.
+
+// Six apps in five columns, with the pointer crossing a stacked pair.
+priv fn layout_workload() -> Layout {
+    let l = layout_new()
+    layout_open(mut l, 2)
+    layout_move(mut l, -1)
+    layout_open(mut l, 1)
+    layout_open(mut l, 3)
+    layout_open(mut l, 4)
+    layout_open(mut l, 3)
+    layout_stack(mut l)
+    l
+}
+
+priv fn layout_hit_list(l: Layout, x: i32, y: i32) -> u64 {
+    if x < 24 || x >= 1416 || y < 86 || y >= 802 { return 6 }
+    for t in layout_tiles(l, l.space) {
+        if x >= t.x && x < t.x + t.w && y >= t.y && y < t.y + t.h { return t.app }
+    }
+    6
+}
+
+priv fn layout_trace(l: Layout, direct: bool) -> u64 {
+    let sum = 0u64
+    for i in 0..64u64 {
+        let x = 24 + (i*137 % 1392).to_i32()
+        let y = 86 + (i*67 % 716).to_i32()
+        sum += if direct { layout_hit(l, x, y) } else { layout_hit_list(l, x, y) }
+    }
+    sum
+}
+
+pub fn bench_layout_direct(mut b: std.perf.Bencher) -> u64 {
+    let l = layout_workload()
+    let sum = 0u64
+    while b.step() { sum += layout_trace(l, true) }
+    sum
+}
+
+pub fn bench_layout_list(mut b: std.perf.Bencher) -> u64 {
+    let l = layout_workload()
+    let sum = 0u64
+    while b.step() { sum += layout_trace(l, false) }
+    sum
+}
+
+test "direct and list hit testing select identical apps across a scrolled stack" {
+    let l = layout_workload()
+    assert layout_tiles(l, 0).len() == 6
+    assert layout_trace(l, true) == layout_trace(l, false)
+    for x in 0..1440u64 {
+        for y in [85i32, 86, 434, 435, 452, 453, 801, 802] {
+            assert layout_hit(l, x.to_i32(), y) == layout_hit_list(l, x.to_i32(), y)
+        }
+    }
+}

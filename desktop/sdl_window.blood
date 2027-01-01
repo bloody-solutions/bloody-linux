@@ -1,0 +1,72 @@
+namespace desktop
+
+@derive(Copy)
+priv struct Display {
+    win: u64
+    renderer: u64
+    tex: u64
+    surface: u64
+    g: u64
+}
+
+priv fn screen_close(d: Display) needs { Draw } {
+    Draw.text_stop()
+    if d.g != 0 { Draw.destroy(d.g) }
+    if d.surface != 0 { Draw.destroy_surface(d.surface) }
+    if d.tex != 0 { Draw.destroy_texture(d.tex) }
+    if d.renderer != 0 { Draw.destroy_renderer(d.renderer) }
+    if d.win != 0 { Draw.destroy_window(d.win) }
+    Draw.quit()
+}
+
+priv fn display_size(w: i32, h: i32) -> (i32, i32) {
+    // Preserve 16:10 and a little headroom for the host's window decorations.
+    let scale = 90i32
+    if w >= 320 && (w-16)/16 < scale { scale = (w-16)/16 }
+    if h >= 240 && (h-60)/10 < scale { scale = (h-60)/10 }
+    (16*scale, 10*scale)
+}
+
+priv fn screen_open() -> Option<Display> needs { Draw } {
+    if Draw.init(0x20) != 0 { Draw.quit(); return .None }
+    let d = Display { win: 0, renderer: 0, tex: 0, surface: 0, g: 0 }
+    let rect: [i32; 4] = [0; 4]
+    let _ = Draw.bounds(0, mut rect)
+    let (w, h) = display_size(rect[2], rect[3])
+    // Shown, resizable and high-DPI. SDL scales input as well as output.
+    d.win = Draw.window(c"Bloody Linux", 0x2fff0000, 0x2fff0000, w, h, 0x2024)
+    if d.win == 0 { screen_close(d); return .None }
+    let _ = Draw.hint(c"SDL_RENDER_SCALE_QUALITY", c"linear")
+    d.renderer = Draw.renderer(d.win, -1, 6)
+    if d.renderer == 0 { d.renderer = Draw.renderer(d.win, -1, 1) }
+    if d.renderer == 0 || Draw.logical_size(d.renderer, 1440, 900) != 0 { screen_close(d); return .None }
+    // ARGB8888 streaming texture shares the native Cairo channel order.
+    d.tex = Draw.texture(d.renderer, 0x16362004, 1, 1440, 900)
+    if d.tex == 0 { screen_close(d); return .None }
+    d.surface = Draw.surface(0, 1440, 900)
+    if Draw.surface_status(d.surface) != 0 { screen_close(d); return .None }
+    d.g = Draw.create(d.surface)
+    if Draw.status(d.g) != 0 { screen_close(d); return .None }
+    Draw.line_cap(d.g, 1)
+    Draw.line_join(d.g, 1)
+    // Decline dropped files and text so SDL does not allocate payloads.
+    let _ = Draw.event_state(0x1000, 0)
+    let _ = Draw.event_state(0x1001, 0)
+    Draw.text_start()
+    .Some(d)
+}
+
+priv fn present(d: Display) -> bool needs { Draw } {
+    Draw.flush(d.surface)
+    if Draw.status(d.g) != 0 || Draw.surface_status(d.surface) != 0 { return false }
+    if Draw.update(d.tex, 0, Draw.pixels(d.surface), Draw.pitch(d.surface)) != 0 ||
+        Draw.render_clear(d.renderer) != 0 || Draw.copy(d.renderer, d.tex, 0, 0) != 0 { return false }
+    Draw.show(d.renderer)
+    true
+}
+
+priv fn screenshot(d: Display, path: str) -> bool needs { Draw } {
+    if path.is_empty() || path.contains("\0") { return false }
+    Draw.flush(d.surface)
+    Draw.status(d.g) == 0 && Draw.png(d.surface, "$path\0") == 0
+}

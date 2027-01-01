@@ -1,0 +1,73 @@
+namespace desktop
+
+priv const TEXT: u32 = 0xf7f4f6
+priv const SOFT: u32 = 0xaea9b6
+priv const PLATE: u32 = 0x24232d
+priv const PANEL: u32 = 0x17151e
+priv const DARK: u32 = 0x100f16
+
+priv struct Hit {
+    x: i32, y: i32, w: i32, h: i32
+    op: str, arg: u64
+}
+
+priv struct Frame {
+    g: u64
+    accent: u32
+    hits: Vec<Hit> = []
+}
+
+priv fn hit(mut f: Frame, x: i32, y: i32, w: i32, h: i32, op: str, arg: u64 = 0) {
+    f.hits.push(Hit { x, y, w, h, op: op.clone(), arg })
+}
+
+priv fn pick(f: Frame, x: i32, y: i32) -> (str, u64) {
+    let i = f.hits.len()
+    while i > 0 {
+        i -= 1
+        let r = f.hits[i]
+        if x >= r.x && x < r.x+r.w && y >= r.y && y < r.y+r.h { return (r.op.clone(), r.arg) }
+    }
+    ("", 0)
+}
+
+priv fn centre(g: u64, x: i32, y: i32, text: str, size: i32, c: u32, style: u64 = 0) needs { Draw } {
+    label(g, x-text_width(g,text,size,style)/2, y, text, size, c, style)
+}
+
+priv fn boundary(text: str, at: u64) -> u64 {
+    let n = at
+    while n > 0 && n < text.len() && text.byte(n) & 192 == 128 { n -= 1 }
+    n
+}
+
+priv fn fit(g: u64, text: str, w: i32, size: i32, style: u64 = 0) -> str needs { Draw } {
+    if w < size { return "" }
+    if text.len() <= 384 && text_width(g,text,size,style) <= w { return text.clone() }
+    let low = 0u64
+    let high = if text.len() > 384 { 384u64 } else { text.len() }
+    while low < high {
+        let n = low + (high-low+1)/2
+        let prefix = text[0..boundary(text,n)]
+        if text_width(g,"$prefix…",size,style) <= w { low = n } else { high = n-1 }
+    }
+    "${text[0..boundary(text, low)]}…"
+}
+
+priv fn tint(theme: u64) -> u32 {
+    match theme { 1 => 0xb7acff, 2 => 0x71e0cb, _ => 0xff818d }
+}
+
+priv fn stroke_box(g: u64,x: i32,y: i32,w: i32,h: i32,r: i32,c: u32,a: f64,width: f64 = 1.0)
+    needs { Draw } {
+    round_path(g,x,y,w,h,r)
+    ink(g,c,a)
+    Draw.line_width(g,width)
+    Draw.stroke(g)
+}
+
+priv fn plate(g: u64,x: i32,y: i32,w: i32,h: i32,r: i32) needs { Draw } {
+    box(g,x,y+5,w,h,r,0x04040b,0.22)
+    box(g,x,y,w,h,r,DARK,0.94)
+    stroke_box(g,x,y,w,h,r,0xfef1ff,0.14)
+}

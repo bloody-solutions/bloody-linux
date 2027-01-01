@@ -1,0 +1,59 @@
+namespace desktop
+
+priv fn toggle_view(g: u64,x: i32,y: i32,on: bool,c: u32) needs { Draw } {
+    box(g,x,y,46,26,13,if on { c } else { 0x474552 })
+    circle(g,if on { x+33 } else { x+13 },y+13,9,if on { 0x2a1421 } else { SOFT })
+}
+
+priv fn settings_hit(mut f: Frame, t: Tile, x: i32, y: i32, w: i32, h: i32, op: str, arg: u64) {
+    let top = if y<t.y+70 { t.y+70 } else { y }
+    let bottom = if y+h>t.y+t.h-17 { t.y+t.h-17 } else { y+h }
+    if top<bottom { hit(mut f,x,top,w,bottom-top,op,arg) }
+}
+
+priv fn settings_view(mut f: Frame,s: Desk,t: Tile) needs { Draw } {
+    let g = f.g
+    let x = t.x+24
+    let y = t.y+72
+    let w = t.w-48
+    let end = t.y+t.h-15
+    clip(g,x-2,y-2,w+4,end-y)
+    let a = y-s.scroll[4]*48
+    label(g,x,a,"Applications",20,TEXT,1)
+    for i in 1..4u64 {
+        let v = a+42+(i.to_i32()-1)*62
+        box(g,x,v,w,55,14,PLATE)
+        icon(g,i,x+14,v+10,35,f.accent)
+        label(g,x+62,v+16,app_name(i),16,TEXT,1)
+        toggle_view(g,x+w-62,v+14,enabled(s,i),f.accent)
+        settings_hit(mut f,t,x,v,w,55,"toggle",i)
+    }
+    let h = a+259
+    label(g,x,h,"Saved setups",20,TEXT,1)
+    box(g,x+w-99,h-4,99,36,13,f.accent,0.15)
+    centre(g,x+w-50,h+3,"Undo",15,f.accent,1)
+    settings_hit(mut f,t,x+w-99,h-4,99,36,"undo",0)
+    label(g,x,h+40,"Restoring a setup keeps your notes.",14,SOFT)
+    for i in 0..s.profiles.len() {
+        let yy = h+80+i.to_i32()*48
+        if yy >= end { break }
+        if yy < y-20 { continue }
+        let idx = s.profiles.len()-1-i
+        let text = s.profiles[idx]
+        let active = text.starts_with("*")
+        let col = if active { f.accent } else { TEXT }
+        box(g,x,yy,w,42,12,col,if active { 0.13 } else { 0.05 })
+        label(g,x+14,yy+11,fit(g,text,w-32,14,2),14,col,2)
+        if !active { settings_hit(mut f,t,x,yy,w,42,"restore",idx) }
+    }
+    unclip(g)
+}
+
+test "cropped rows cannot restore a setup outside the panel" {
+    let f = Frame { g: 0,accent: tint(0) }
+    let t = Tile { app: 4,x: 24,y: 86,w: 610,h: 716 }
+    settings_hit(mut f,t,48,785,562,42,"restore",3)
+    settings_hit(mut f,t,48,770,562,42,"restore",2)
+    assert pick(f,80,784)==("restore",2u64)
+    assert pick(f,80,785)==("",0u64) && pick(f,80,803)==("",0u64)
+}

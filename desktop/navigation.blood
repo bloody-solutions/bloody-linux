@@ -1,0 +1,50 @@
+namespace desktop
+
+priv fn click_item(mut s: Desk,f: Frame,name: str) fails { LinkError } {
+    for h in f.hits {
+        if h.op=="file" && h.arg<s.names.len() && s.names[h.arg]==name {
+            pointer(mut s,f,Event { kind: "down",button: 1,x: h.x+h.w/2,y: h.y+h.h/2 })
+            return
+        }
+    }
+    fail LinkError { message: "Missing Files entry $name." }
+}
+
+priv fn check_navigation(d: Display,mut f: Frame,mut s: Desk,bg: u64,mut child: std.sys.IoChild)
+    needs { Draw, std.sys.Clock } fails { LinkError } {
+    let bad = LinkError { message: "File navigation failed." }
+    click_item(mut s,f,"etc/")?
+    flush(mut s,mut child)?
+    if s.path!="/etc" || layout_focus(s.l)!=5 { fail bad }
+    scene(mut f,s,bg,s.l,0)
+    click_item(mut s,f,"os-release")?
+    flush(mut s,mut child)?
+    if s.viewing!="os-release" || !s.contents.contains("ID=bloody-linux") { fail bad }
+    capture(d,mut f,s,bg,"build/files.png")?
+    for _ in 0..2i32 {
+        keyboard(mut s,Event { kind: "key",key: 8 })
+        flush(mut s,mut child)?
+    }
+    if s.path!="/" || !s.viewing.is_empty() { fail bad }
+    open_app(mut s,0)
+    pointer(mut s,f,Event { kind: "down",button: 1,x: 1334,y: 40 })
+    if s.overlay!="quick" { fail bad }
+    capture(d,mut f,s,bg,"build/quick.png")?
+    pointer(mut s,f,Event { kind: "down",button: 1,x: 1220,y: 203 })
+    if s.theme!=1 { fail bad }
+    overlay(mut s,"")
+    s.theme = 0
+}
+
+test "empty workspace opens its launcher, which captures clicks over windows" {
+    let s = provide { std.sys.Clock.Fixed } { initial(false) }
+    layout_goto(mut s.l,2)
+    let f = Frame { g: 0,accent: tint(0) }
+    hit(mut f,585,450,270,43,"launcher")
+    let event = Event { kind: "down",button: 1,x: 720,y: 470 }
+    pointer(mut s,f,event)
+    assert s.overlay=="launcher"
+    hit(mut f,585,450,270,43,"open",1)
+    pointer(mut s,f,event)
+    assert s.overlay=="" && layout_focus(s.l)==1 && s.l.space==2
+}

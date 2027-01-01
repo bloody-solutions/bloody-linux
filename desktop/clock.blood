@@ -1,0 +1,64 @@
+namespace desktop
+
+priv struct Calendar {
+    stamp: str
+    title: str
+    first: i32
+    days: i32
+    day: i32
+}
+
+priv fn clock_digits(n: u8) -> str {
+    if n < 10 { "0$n" } else { "$n" }
+}
+
+priv fn calendar_at(local: std.time.DateTime) -> Calendar {
+    let d = local.date
+    let day = d.day.to_i32()
+    let start = std.time.Date { year: d.year, month: d.month, day: 1 }
+    let first: i32 = match std.time.weekday(start) {
+        .Mon => 0
+        .Tue => 1
+        .Wed => 2
+        .Thu => 3
+        .Fri => 4
+        .Sat => 5
+        .Sun => 6
+    }
+    let weekday = std.time.weekday_short(std.time.weekday(d))
+    let month = std.time.month_short(d.month)
+    let time = "${clock_digits(local.time.hour)}:${clock_digits(local.time.minute)}"
+    Calendar {
+        stamp: "$weekday $day $month   $time",
+        title: "${std.time.month_long(d.month)} ${d.year}",
+        first, days: std.time.days_in_month(d.year, d.month).to_i32(), day
+    }
+}
+
+priv fn wall_clock() -> Calendar needs { std.sys.Clock } {
+    let now = std.sys.Clock.wall()
+    calendar_at(std.time.local(now) ?? std.time.utc(now))
+}
+
+test "calendar uses Monday columns, 24-hour time and the local civil date" {
+    let instant = std.time.parse_rfc3339("2026-12-31T23:05:00Z")?
+    let wall = calendar_at(std.time.at_offset(instant, 3600))
+    assert wall.stamp == "Fri 1 Jan   00:05" && wall.title == "January 2027"
+    assert wall.first == 4 && wall.day == 1 && wall.days == 31
+    let before = calendar_at(std.time.utc(instant))
+    assert before.stamp == "Thu 31 Dec   23:05"
+}
+
+test "leap days and months starting on a weekend align with the calendar grid" {
+    let leap = calendar_at(std.time.utc(std.time.parse_rfc3339("2024-02-29T19:45:00Z")?))
+    assert leap.stamp == "Thu 29 Feb   19:45"
+    assert leap.days == 29 && leap.day == 29 && leap.first == 3
+    let short = calendar_at(std.time.utc(std.time.parse_rfc3339("2026-02-01T10:01:00Z")?))
+    assert short.days == 28 && short.day == 1 && short.first == 6
+}
+
+test "wall clock reads the clock service" {
+    provide { std.sys.Clock.Fixed } {
+        assert wall_clock().stamp == "Thu 1 Jan   00:00"
+    }
+}

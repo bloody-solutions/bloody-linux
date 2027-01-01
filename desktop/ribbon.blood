@@ -1,0 +1,40 @@
+namespace desktop
+
+// Sample only when the wallpaper changes. The desktop reuses the surface.
+priv fn ribbon(g: u64, c: [u32;4], dy: f64, tilt: f64) needs { Draw } {
+    Draw.save(g)
+    Draw.translate(g,720.0,450.0+dy)
+    Draw.rotate(g,tilt)
+    Draw.translate(g,-720.0,-450.0)
+    let p = Draw.pattern_create_linear(310.0,390.0,485.0,840.0)
+    stop(p,0.0,c[2])
+    stop(p,0.18,c[1])
+    stop(p,0.67,c[0])
+    stop(p,1.0,0x090816)
+    Draw.new_path(g)
+    Draw.move_to(g,-400.0,300.0)
+    Draw.curve_to(g,90.0,730.0,369.0,668.0,831.0,371.0)
+    Draw.curve_to(g,1220.0,122.0,1610.0,211.0,1850.0,347.0)
+    Draw.line_to(g,1850.0,1750.0)
+    Draw.line_to(g,-400.0,1750.0)
+    Draw.close_path(g)
+    Draw.set_source(g,p)
+    Draw.pattern_destroy(p)
+    Draw.fill(g)
+    for j in 0..150u64 {
+        let z = j.to_f64()/150.0
+        let t = z*z*220.0
+        Draw.move_to(g,-400.0,300.0+t)
+        Draw.curve_to(g,90.0,730.0+t*1.7,369.0,668.0+t*0.34,831.0,371.0+t*0.7)
+        Draw.curve_to(g,1220.0,122.0+t*0.94,1610.0,211.0+t*1.4,1850.0,347.0+t)
+        Draw.line_width(g,1.0+z)
+        ink(g,if j%9 == 0 { c[3] } else { c[2] },(1.0-z)*0.32)
+        Draw.stroke(g)
+    }
+    Draw.restore(g)
+}
+
+priv fn paint_bg(g: u64, bg: u64) needs { Draw } {
+    Draw.set_source_surface(g,bg,0.0,0.0)
+    Draw.paint(g)
+}

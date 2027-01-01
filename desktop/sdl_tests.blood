@@ -1,0 +1,61 @@
+namespace desktop
+
+test "logical pixels keep a 16 by 10 aspect ratio within the display" {
+    assert display_size(0, 0) == (1440i32, 900i32)
+    assert display_size(2560, 1440) == (1440i32, 900i32)
+    let (w, h) = display_size(1366, 768)
+    assert w <= 1366 && h <= 708 && w*10 == h*16
+}
+
+test "pressed keys keep their own modifier mask and repeat flag" {
+    let buf = Vec.filled<u8>(56, 0)
+    buf.put_u32_le(0, 0x300)
+    buf[13] = 1
+    buf.put_u32_le(20, 1073741904)
+    buf.put_u16_le(24, 0x441)
+    let key = decode_event(buf, 0)
+    assert key.kind == "key" && key.key == 1073741904
+    assert key.super_key && key.shift && key.ctrl && !key.alt && key.repeated
+    buf.put_u32_le(0, 0x301)
+    assert decode_event(buf, 0).kind == "keyup"
+}
+
+test "text input retains UTF-8 and stops at the SDL terminator" {
+    let buf = Vec.filled<u8>(56, 0)
+    buf.put_u32_le(0, 0x303)
+    buf[12] = 0xc3
+    buf[13] = 0xa9
+    buf[15] = 'x'
+    let e = decode_event(buf, 0)
+    assert e.kind == "text" && e.text == "é"
+    buf[13] = 0
+    assert decode_event(buf, 0).text.is_empty()
+}
+
+test "mouse data handles negative positions, wheel direction and button releases" {
+    let buf = Vec.filled<u8>(56, 0)
+    buf.put_u32_le(0, 0x401)
+    buf.put_u32_le(16, 1)
+    buf.put_u32_le(20, 0xfffffffe)
+    buf.put_u32_le(24, 300)
+    let e = decode_event(buf, 0x100)
+    assert e.kind == "down" && e.button == 1 && e.x == -2 && e.y == 300 && e.alt
+    buf.put_u32_le(0, 0x402)
+    assert decode_event(buf, 0).kind == "up"
+    buf.put_u32_le(0, 0x403)
+    buf.put_u32_le(24, 1)
+    let wheel = decode_event(buf, 0)
+    assert wheel.kind == "wheel" && wheel.dx == -1 && wheel.dy == 2
+}
+
+test "window redraw, close and SDL quit are distinct from a timeout" {
+    let buf = Vec.filled<u8>(56, 0)
+    assert decode_event(buf, 0).kind == "none"
+    buf.put_u32_le(0, 0x200)
+    buf[12] = 6
+    assert decode_event(buf, 0).kind == "redraw"
+    buf[12] = 14
+    assert decode_event(buf, 0).kind == "quit"
+    buf.put_u32_le(0, 0x100)
+    assert decode_event(buf, 0).kind == "quit"
+}

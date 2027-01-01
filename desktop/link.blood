@@ -1,0 +1,57 @@
+namespace desktop
+
+priv struct LinkError { message: str }
+
+priv fn decoded(line: str) -> str fails { LinkError } {
+    let bad = LinkError { message: "Invalid desktop reply." }
+    if !line.starts_with("@reply ") || line.len() > 262151 { fail bad }
+    let bytes = std.enc.hex_decode_vec(line[7..]) ?? fail bad
+    std.text.from_utf8_slice(bytes) ?? fail bad
+}
+
+// The guest disables tty echo before announcing readiness. Never interpret
+// terminal text as host arguments. No automatic retries of failed writes.
+priv fn read_frame(mut child: std.sys.IoChild, start: bool) -> str
+    needs { std.sys.Clock } fails { LinkError } {
+    let timer = std.time.Timer.start()
+    let buf = std.bytes.Bytes.new()
+    let wait = if start { 60000000000u64 } else { 15000000000u64 }
+    let line = ""
+    loop {
+        let spent = timer.elapsed_ns()
+        if spent >= wait || line.len() > 270000 { fail LinkError { message: "Guest reply limit." } }
+        buf.clear()
+        let n = child.read_stdout_within(mut buf, wait - spent) ?? fail LinkError { message: "Guest timeout." }
+        if n == 0 { fail LinkError { message: "Guest closed the serial port." } }
+        // Framing and hex are ASCII. Boot diagnostics are ignored.
+        for b in buf.view_of() {
+            if b == 10 {
+                if start && line == "@ready" { return "" }
+                if !start && line.starts_with("@reply ") { return decoded(line)? }
+                line = ""
+            } else if b >= 32 && b <= 126 {
+                line.push_byte(b)
+            }
+        }
+    }
+}
+
+priv fn request(mut child: std.sys.IoChild, command: str) -> str
+    needs { std.sys.Clock } fails { LinkError } {
+    if command.len() > 2048 || command.trim().is_empty() || command.trim() == "off" {
+        return "Invalid command."
+    }
+    for c in command.chars() {
+        if c < 32 || (c >= 127 && c <= 159) { return "Use a single line of text." }
+    }
+    child.write_all("$command\n") ?? fail LinkError { message: "Cannot write to the guest." }
+    read_frame(mut child, false)?
+}
+
+test "a reply may contain a prompt, newline or another marker as plain data" {
+    assert decoded("@reply 610a407265706c79203e")? == "a\n@reply >"
+    assert decoded("@reply ")? == ""
+    for line in ["@reply zz", "@reply ff", "@ready", "@reply a"] {
+        assert (try decoded(line)).is_err()
+    }
+}

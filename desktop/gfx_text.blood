@@ -1,0 +1,23 @@
+namespace desktop
+
+priv fn typeface(g: u64, size: i32, style: u64) needs { Draw } {
+    if style == 2 { Draw.font(g, c"DejaVu Sans Mono", 0, 0) }
+    else { Draw.font(g, c"DejaVu Sans", 0, if style == 1 { 1 } else { 0 }) }
+    Draw.font_size(g, size.to_f64())
+}
+
+priv fn label(g: u64, x: i32, y: i32, text: str, size: i32, colour: u32,
+    style: u64 = 0, alpha: f64 = 1.0) needs { Draw } {
+    typeface(g, size, style)
+    ink(g, colour, alpha)
+    Draw.move_to(g, x.to_f64(), (y + size).to_f64())
+    Draw.show_text(g, "$text\0")
+    Draw.new_path(g)
+}
+
+priv fn text_width(g: u64, text: str, size: i32, style: u64 = 0) -> i32 needs { Draw } {
+    typeface(g, size, style)
+    let metric: [f64; 6] = [0.0; 6]
+    Draw.text_metrics(g, "$text\0", mut metric)
+    (metric[4]+0.5).to_i32()
+}

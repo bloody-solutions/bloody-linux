@@ -1,0 +1,90 @@
+namespace desktop
+
+priv fn elapsed_text(secs: u64) -> str {
+    if secs < 60 { return "${secs}s" }
+    if secs < 3600 { return "${secs/60}m ${secs%60}s" }
+    if secs < 86400 { return "${secs/3600}h ${secs/60%60}m" }
+    "${secs/86400}d ${secs/3600%24}h"
+}
+
+priv fn sys_metrics(f: Frame, s: Desk, x: i32, y: i32, w: i32, compact: bool) needs { Draw } {
+    let g = f.g
+    let h: i32 = if compact { 67 } else { 124 }
+    let half = (w-12)/2
+    let second = x+half+12
+    box(g,x,y,half,h,14,PLATE)
+    box(g,second,y,half,h,14,PLATE)
+    let top = if compact { y+6 } else { y+14 }
+    let size: i32 = if compact || half < 280 { 17 } else { 24 }
+    label(g,x+16,top,"Memory",14,SOFT)
+    label(g,second+16,top,"Load average",14,SOFT)
+    let mem = if s.kernel.is_empty() { "Waiting" } else { "${s.used} / ${s.total} MiB" }
+    let load = if s.kernel.is_empty() { "Waiting" } else { s.load.clone() }
+    let baseline = top + if compact { 21 } else { 28 }
+    label(g,x+16,baseline,fit(g,mem,half-32,size,1),size,TEXT,1)
+    label(g,second+16,baseline,fit(g,load,half-32,size,1),size,TEXT,1)
+    if compact { return }
+    let filled = if s.total == 0 { 0i32 } else { ((half-32).to_u64()*s.used/s.total).to_i32() }
+    box(g,x+16,y+91,half-32,9,5,0x443d4f)
+    box(g,x+16,y+91,filled,9,5,f.accent)
+    label(g,second+16,y+84,"Last minute",14,SOFT)
+}
+
+priv fn process_table(g: u64, s: Desk, x: i32, y: i32, w: i32, h: i32) needs { Draw } {
+    let long = w >= 540
+    let last = x+w-87
+    let col = if long { last-98 } else { last }
+    box(g,x,y,w,34,10,PLATE)
+    label(g,x+10,y+7,"PID",13,SOFT,1)
+    label(g,x+78,y+7,"Name",13,SOFT,1)
+    label(g,col-98,y+7,"State",13,SOFT,1)
+    if long { label(g,col,y+7,"CPU (s)",13,SOFT,1) }
+    label(g,last,y+7,"RAM (KiB)",13,SOFT,1)
+    if s.processes.len() < 2 {
+        let msg = if s.processes.is_empty() { "Waiting for processes" } else { s.processes[0].clone() }
+        label(g,x+10,y+42,fit(g,msg,w-20,14),14,SOFT)
+        return
+    }
+    let skip = if s.scroll[2] > 0 { s.scroll[2] } else { 0 }
+    for i in 0..(h-34)/34 {
+        let index = 1+(i+skip).to_u64()
+        if index >= s.processes.len() { break }
+        let fields = std.text.split_whitespace(s.processes[index])
+        if fields.len() < 5 || (std.num.parse_u64(fields[0]) ?? 0) == 0 { continue }
+        let name = std.text.join(fields.slice(4,fields.len())," ")
+        let top = y+41+i*34
+        label(g,x+10,top,fields[0],14,SOFT,2)
+        label(g,x+78,top,fit(g,name,col-182-x,14),14,TEXT)
+        label(g,col-98,top,fields[1],14,if fields[1] == "running" { 0x71e0cb } else { SOFT })
+        if long { label(g,col,top,fields[2],14,TEXT,2) }
+        label(g,last,top,fields[3],14,TEXT,2)
+    }
+}
+
+priv fn system_view(mut f: Frame, s: Desk, t: Tile) needs { Draw } {
+    let g = f.g
+    let x = t.x+22
+    let y = t.y+76
+    let w = t.w-44
+    let short = t.h < 450
+    let version = if s.kernel.is_empty() { "Linux" } else { "Linux ${s.kernel}" }
+    let up = if s.kernel.is_empty() { "" } else { "Up ${elapsed_text(s.uptime)}" }
+    label(g,x,y,fit(g,version,w-142,17,1),17,TEXT,1)
+    label(g,x+w-text_width(g,up,14),y+2,up,14,SOFT)
+    sys_metrics(f,s,x,y+34,w,short)
+    let top = y + if short { 110 } else { 183 }
+    let on = enabled(s,2)
+    label(g,x,top+5,"Processes",17,TEXT,1)
+    let bw: i32 = if on { 98 } else { 154 }
+    box(g,x+w-bw,top,bw,36,18,f.accent,if on { 0.13 } else { 1.0 })
+    let label = if on { "Refresh" } else { "Enable monitor" }
+    centre(g,x+w-bw/2,top+8,label,14,if on { f.accent } else { DARK },1)
+    hit(mut f,x+w-bw,top,bw,36,if on { "refresh" } else { "toggle" },2)
+    if on { process_table(g,s,x,top+44,w,t.y+t.h-18-top-44) }
+    else { centre(g,x+w/2,top+70,"Enable the monitor to inspect running apps.",15,SOFT) }
+}
+
+test "display monotonic uptime with the two most useful units" {
+    assert elapsed_text(13) == "13s" && elapsed_text(70) == "1m 10s"
+    assert elapsed_text(3661) == "1h 1m" && elapsed_text(93660) == "1d 2h"
+}

@@ -1,0 +1,64 @@
+namespace desktop
+
+priv fn pane(mut f: Frame, s: Desk, t: Tile) needs { Draw } {
+    if t.x+t.w>22 && t.x<1418 && t.y+t.h>84 && t.y<804 { tile_window(mut f,s,t) }
+}
+
+// During transitions, hit regions are rebuilt from the displayed frame.
+priv fn scene(mut f: Frame,s: Desk,bg: u64,old: Layout,left: i32) needs { Draw } {
+    let g = f.g
+    f.hits = []
+    f.accent = tint(s.theme)
+    paint_bg(g,bg)
+    if s.overlay!="overview" {
+        let shift = if old.space==s.l.space { 0i32 } else if old.space<s.l.space { 754i32 } else { -754i32 }
+        let rows = layout_tiles(s.l,s.l.space)
+        let prev = if left==0 { [] } else { layout_tiles(old,old.space) }
+        clip(g,20,81,1400,726)
+        if shift!=0 && left>0 {
+            for src in prev {
+                let t = src
+                t.y -= shift*(1000-left)/1000
+                pane(mut f,s,t)
+            }
+        }
+        for item in rows {
+            let t = item
+            t.y += shift*left/1000
+            if left>0 && shift==0 {
+                for src in prev {
+                    if src.app!=item.app { continue }
+                    t.x += (src.x-t.x)*left/1000
+                    t.y += (src.y-t.y)*left/1000
+                    t.w += (src.w-t.w)*left/1000
+                    t.h += (src.h-t.h)*left/1000
+                }
+            }
+            pane(mut f,s,t)
+        }
+        unclip(g)
+        if rows.is_empty() {
+            plate(g,507,366,426,151,27)
+            centre(g,720,393,"Workspace ${s.l.space+1}",23,TEXT,1)
+            box(g,585,450,270,43,21,f.accent)
+            centre(g,720,462,"Open an app   ·   Alt + Space",15,DARK,1)
+            hit(mut f,585,450,270,43,"launcher")
+        }
+        bar(mut f,s)
+        dock(mut f,s)
+    }
+    overlays(mut f,s)
+}
+
+priv fn changed(before: Layout, after: Layout) -> bool {
+    if before.space!=after.space || before.full!=after.full { return true }
+    let from = layout_tiles(before,before.space)
+    let to = layout_tiles(after,after.space)
+    if from.len()!=to.len() { return true }
+    for i in 0..to.len() {
+        let a = from[i]
+        let b = to[i]
+        if a.app!=b.app || a.x!=b.x || a.y!=b.y || a.w!=b.w || a.h!=b.h { return true }
+    }
+    false
+}

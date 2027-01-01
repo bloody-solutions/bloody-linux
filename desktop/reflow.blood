@@ -1,0 +1,51 @@
+namespace desktop
+
+// DejaVu Sans Mono advances by ten logical pixels at 16 px and nine at 15.
+// Retain the original lines so widening a column reflows the whole output.
+priv fn wrap_rows(lines: Vec<str>, cols: u64) -> Vec<str> {
+    let rows: Vec<str> = []
+    for line in lines {
+        let start = 0u64
+        while line.len()-start>cols {
+            let end = boundary(line,start+cols)
+            if end<=start { break }
+            rows.push(line[start..end].clone())
+            start = end
+        }
+        rows.push(line[start..].clone())
+    }
+    move rows
+}
+
+priv fn reflow(mut s: Desk) {
+    for space in 0..s.l.count {
+        for t in layout_tiles(s.l,space) {
+            if t.app==0 && t.w!=s.log_width {
+                s.log_width = t.w
+                s.output = wrap_rows(s.log,((t.w-64)/10).to_u64())
+            }
+            if t.app==5 && t.w!=s.file_width {
+                s.file_width = t.w
+                s.preview = wrap_rows(s.contents,((t.w-56)/9).to_u64())
+            }
+        }
+    }
+}
+
+test "text stays intact across line wraps, scroll and resizing" {
+    let s = provide { std.sys.Clock.Fixed } { initial(false) }
+    let text = "àéěöû 12🩸34 abcd"
+    let rows = wrap_rows([text.clone()],5)
+    let joined = ""
+    for row in rows { joined.push(row) }
+    assert joined==text && rows.len()>3
+    s.log = ["123456789012345678901234567890123456789012345678901234567890"]
+    reflow(mut s)
+    assert s.output.len()==1
+    s.l.widths[0] = 450
+    reflow(mut s)
+    assert s.output.len()==2
+    layout_full(mut s.l)
+    reflow(mut s)
+    assert s.output==s.log
+}

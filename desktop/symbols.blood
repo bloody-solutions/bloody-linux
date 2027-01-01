@@ -1,0 +1,55 @@
+namespace desktop
+
+priv fn symbol(g: u64,name: str,x: i32,y: i32,c: u32) needs { Draw } {
+    Draw.save(g)
+    Draw.line_cap(g,1)
+    match name {
+        "search" => {
+            stroke_box(g,x-9,y-9,14,14,7,c,1.0,2.0)
+            line(g,x+3,y+3,x+9,y+9,2,c)
+        }
+        "x" => {
+            line(g,x-5,y-5,x+5,y+5,2,c)
+            line(g,x+5,y-5,x-5,y+5,2,c)
+        }
+        "full" => stroke_box(g,x-6,y-6,12,12,3,c,1.0,1.8)
+        "overview" | "grid" => {
+            for i in 0..2i32 { for j in 0..2i32 { box(g,x-9+10*i,y-9+10*j,8,8,2,c) } }
+        }
+        "power" => {
+            Draw.new_path(g)
+            Draw.arc(g,x.to_f64(),y.to_f64(),9.0,-0.98,4.12)
+            ink(g,c)
+            Draw.line_width(g,2.0)
+            Draw.stroke(g)
+            line(g,x,y-10,x,y-1,2,c)
+        }
+        "resize" => {
+            for dir in [-1i32,1] {
+                line(g,x+dir*7,y,x+dir*3,y-4,2,c)
+                line(g,x+dir*7,y,x+dir*3,y+4,2,c)
+            }
+        }
+        "back" => {
+            line(g,x-5,y,x+2,y-7,2,c)
+            line(g,x-5,y,x+2,y+7,2,c)
+        }
+        "sliders" => {
+            line(g,x-9,y-5,x+9,y-5,2,c)
+            line(g,x-9,y+5,x+9,y+5,2,c)
+            circle(g,x-3,y-5,4,c)
+            circle(g,x+4,y+5,4,c)
+        }
+        "clock" => {
+            stroke_box(g,x-8,y-8,16,16,8,c,1.0,2.0)
+            line(g,x,y,x,y-5,2,c)
+            line(g,x,y,x+3,y+2,2,c)
+        }
+        "plus" => {
+            line(g,x-6,y,x+6,y,2,c)
+            line(g,x,y-6,x,y+6,2,c)
+        }
+        _ => ()
+    }
+    Draw.restore(g)
+}

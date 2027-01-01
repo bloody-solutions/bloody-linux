@@ -1,0 +1,73 @@
+namespace desktop
+
+priv fn keypad() -> Vec<str> {
+    ["C", "(", ")", "/", "7", "8", "9", "*", "4", "5", "6", "-", "1", "2", "3", "+", "0", ".", "Back", "="]
+}
+
+priv fn calc_screen(f: Frame, s: Desk, x: i32, y: i32, w: i32, h: i32) needs { Draw } {
+    let g = f.g
+    let small = h < 90
+    box(g, x,y,w,h,13, DARK)
+    let editing = !s.input[3].is_empty()
+    let last = if s.calc.is_empty() { "0" } else { s.calc.clone() }
+    let text = if editing { s.input[3].clone() } else { last.clone() }
+    let size: i32 = if small { 22 } else if text_width(g,text,42) < w-42 { 42 } else { 23 }
+    let baseline = y+h - if small { 15 } else { 24 }
+    if !small {
+        let caption = if editing { "Last result    $last" } else { "Result" }
+        label(g, x+20,y+14,fit(g,caption,w-40,15),15,SOFT)
+    }
+    let end = x+w-20
+    clip(g,x+14,y,w-24,h)
+    let output = if editing { text.clone() } else { fit(g,text,w-38,size) }
+    label(g,end-text_width(g,output,size),baseline-size,output,size,TEXT)
+    if editing && layout_focus(s.l) == 3 {
+        line(g,end+5,baseline-size+3,end+5,baseline+3,2,f.accent)
+    }
+    unclip(g)
+}
+
+priv fn calc_view(mut f: Frame, s: Desk, t: Tile) needs { Draw } {
+    let g = f.g
+    let small = t.h < 450
+    let gap: i32 = if small { 5 } else { 10 }
+    let height: i32 = if small { 49 } else { 138 }
+    let size: i32 = if small { 17 } else { 25 }
+    let w = if t.w > 864 { 820 } else { t.w-44 }
+    let x = t.x + (t.w-w)/2
+    let y = t.y+76
+    calc_screen(f,s,x,y,w,height)
+    let keys = keypad()
+    let slot = (t.h-94-height)/5
+    for i in 0..keys.len() {
+        let col = i.to_i32()%4
+        let left = x + (w+gap)*col/4
+        let top = y+height+gap+(i.to_i32()/4)*slot
+        let bw = x+(w+gap)*(col+1)/4-left-gap
+        let bh = slot-gap
+        let operator = col == 3 || i < 3 || i == 18
+        let radius: i32 = if small { 10 } else { 18 }
+        box(g,left,top,bw,bh,radius,if i == 19 { f.accent } else { PLATE })
+        if operator && i != 19 { box(g,left,top,bw,bh,radius,f.accent,0.10) }
+        if s.mx >= left && s.my >= top && s.mx < left+bw && s.my < top+bh {
+            box(g,left,top,bw,bh,radius,TEXT,0.11)
+        }
+        let symbol = match keys[i] {
+            "/" => "÷"
+            "*" => "×"
+            "-" => "−"
+            "Back" => "⌫"
+            _ => keys[i].clone()
+        }
+        let colour = if i == 19 { DARK } else if operator { f.accent } else { TEXT }
+        centre(g,left+bw/2,top+bh/2-size*2/3,symbol,size,colour)
+        hit(mut f,left,top,bw,bh,"calc",i)
+    }
+}
+
+test "calculator key order sends operators as plain expression tokens" {
+    let keys = keypad()
+    assert keys.len() == 20
+    assert keys[3] == "/" && keys[7] == "*" && keys[11] == "-" && keys[15] == "+"
+    assert keys[18] == "Back" && keys[19] == "="
+}

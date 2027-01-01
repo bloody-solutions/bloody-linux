@@ -1,0 +1,73 @@
+namespace desktop
+
+priv fn launcher(mut f: Frame, s: Desk) needs { Draw } {
+    let g = f.g
+    let ids = matches(s.query)
+    let h = if ids.is_empty() { 214 } else { 142 + 67*ids.len().to_i32() }
+    plate(g,430,132,580,h,26)
+    hit(mut f,430,132,580,h,"panel")
+    box(g,449,151,542,61,17,0x292631)
+    symbol(g,"search",480,181,f.accent)
+    let hint = s.query.is_empty()
+    let text = if hint { "Search applications" } else { s.query.clone() }
+    label(g,511,167,fit(g,text,455,20),20,if hint { SOFT } else { TEXT })
+    if ids.is_empty() { centre(g,720,246,"No matching applications",17,SOFT) }
+    for i in 0..ids.len() {
+        let v = 228+67*i.to_i32()
+        let id = ids[i]
+        let active = i == s.choice
+        if active { box(g,449,v,542,61,16,f.accent,0.17) }
+        icon(g,id,463,v+9,43,f.accent)
+        label(g,523,v+18,app_name(id),17,TEXT,1)
+        let at = layout_space(s.l,id)
+        let tag = if at == 7 { "Open" } else { "Workspace ${at+1}" }
+        label(g,828,v+20,tag,14,if active { f.accent } else { SOFT })
+        if active { label(g,948,v+14,"↵",22,f.accent) }
+        hit(mut f,449,v,542,61,"open",id)
+    }
+    centre(g,720,132+h-35,"↑ ↓   Select        Enter   Open        Esc   Cancel",14,SOFT)
+}
+
+priv fn calendar(g: u64,s: Desk,c: u32) needs { Draw } {
+    let month = s.clock
+    plate(g,526,79,388,389,24)
+    centre(g,720,104,month.title,21,TEXT,1)
+    for i in 0..7i32 {
+        let day = ["Mo","Tu","We","Th","Fr","Sa","Su"][i.to_u64()]
+        centre(g,573+49*i,157,day,14,SOFT,1)
+    }
+    for i in 0..month.days {
+        let k = month.first+i
+        let x = 573+49*(k%7)
+        let y = 206+44*(k/7)
+        let today = i+1 == month.day
+        if today { circle(g,x,y,18,c) }
+        centre(g,x,y-11,"${i+1}",16,if today { DARK } else { TEXT },1)
+    }
+}
+
+priv fn quick(mut f: Frame,s: Desk) needs { Draw } {
+    let g = f.g
+    let x = 1080i32
+    plate(g,x-24,78,360,470,25)
+    hit(mut f,x-24,78,360,470,"panel")
+    label(g,x,102,"Quick settings",20,TEXT,1)
+    label(g,x,151,"Wallpaper",15,SOFT)
+    for i in 0..3u64 {
+        let left = x+108*i.to_i32()
+        clip(g,left,184,96,55,12)
+        gradient(g,left,184,96,56,tint(i),shade(shade(tint(i))))
+        unclip(g)
+        if s.theme == i { stroke_box(g,left,184,96,55,12,TEXT,1.0,2.0) }
+        hit(mut f,left,184,96,55,"theme",i)
+    }
+    for i in 0..5i32 {
+        let y = 258+54*i
+        let title = ["Animations","Show dock","Applications and setups","Keyboard shortcuts","Workspaces"][i.to_u64()]
+        let op = ["motion","dock","settings","help","overview"][i.to_u64()]
+        label(g,x,y+11,title,16,TEXT)
+        if i<2 { toggle_view(g,x+266,y+10,if i==0 { s.motion } else { s.show_dock },f.accent) }
+        else { label(g,x+286,y+5,"→",22,f.accent) }
+        hit(mut f,x,y,312,48,op)
+    }
+}

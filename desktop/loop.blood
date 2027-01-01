@@ -1,0 +1,78 @@
+namespace desktop
+
+// Drain consecutive motion events without dropping the next click or key.
+priv fn next_event(mut s: Desk, wait: i32) -> Event needs { Draw } {
+    let e = poll(wait)
+    let moved = false
+    for _ in 0..96i32 {
+        if e.kind!="move" { break }
+        s.mx = e.x
+        s.my = e.y
+        moved = true
+        e = poll()
+    }
+    if moved && e.kind=="none" { e.kind = "redraw" }
+    move e
+}
+
+priv fn remaining(now: u64, end: u64) -> i32 {
+    if now>=end { return 0 }
+    let v = (end-now).to_i32()
+    v*v*v/4913
+}
+
+priv fn interact(d: Display, mut s: Desk, mut child: std.sys.IoChild)
+    needs { Draw, std.sys.Clock } fails { LinkError } {
+    let f = Frame { g: d.g, accent: tint(0) }
+    let backgrounds = [backdrop(0),backdrop(1),backdrop(2)]
+    defer { for i in 0..3u64 { Draw.destroy_surface(backgrounds[i]) } }
+    let refresh = Draw.ticks()+3000
+    let draw = true
+    let from = s.l.clone()
+    let end = 0u64
+    while s.running {
+        let old = s.l.clone()
+        let event = next_event(mut s,if draw { 0 } else { 190 })
+        s.tick = Draw.ticks()
+        if event.kind=="quit" { return }
+        if event.kind!="none" {
+            if event.kind=="key" || event.kind=="keyup" || event.kind=="text" {
+                keyboard(mut s,event)
+            } else {
+                pointer(mut s,f,event)
+            }
+            draw = true
+        }
+        if s.tick>=refresh {
+            s.clock = wall_clock()
+            post(mut s,"stats","stats")
+            if enabled(s,2) && layout_space(s.l,2)==s.l.space { post(mut s,"ps","ps") }
+            refresh = s.tick+3000
+        }
+        if !s.queue.is_empty() {
+            flush(mut s,mut child)?
+            draw = true
+        }
+        if !s.toast.is_empty() && s.tick>=s.expiry { s.toast = ""; draw = true }
+        if draw {
+            reflow(mut s)
+            for t in layout_tiles(s.l,s.l.space) {
+                let max = scroll_limit(s,t)
+                if s.scroll[t.app]>max { s.scroll[t.app] = max }
+            }
+            let now = Draw.ticks()
+            if !s.motion || !s.overlay.is_empty() { end = 0 }
+            else if changed(old,s.l) { from = old.clone(); end = now+170 }
+            let left = remaining(now,end)
+            scene(mut f,s,backgrounds[s.theme],from,left)
+            if !present(d) { fail LinkError { message: "Lost desktop window." } }
+            draw = left>0
+            if draw && Draw.ticks()<now+8 { Draw.delay(4) }
+        }
+    }
+}
+
+test "workspace motion has finite duration and no overshoot" {
+    assert remaining(30,200)==1000 && remaining(115,200)==125
+    assert remaining(200,200)==0 && remaining(300,200)==0
+}

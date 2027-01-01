@@ -1,0 +1,72 @@
+namespace desktop
+
+test "terminal and files fill the first viewport and hit testing excludes gutters" {
+    let l = layout_new()
+    assert l.count == 3 && l.space == 0 && layout_focus(l) == 0
+    assert layout_space(l, 2) == 1 && layout_space(l, 1) == 7
+    let tiles = layout_tiles(l, 0)
+    assert tiles.len() == 2 && tiles[0].x == 24 && tiles[0].w == 788
+    assert tiles[1].app == 5 && tiles[1].x == 830 && tiles[1].w == 586
+    assert layout_hit(l, 24, 86) == 0 && layout_hit(l, 811, 801) == 0
+    assert layout_hit(l, 812, 86) == 6 && layout_hit(l, 829, 86) == 6
+    assert layout_hit(l, 1415, 801) == 5 && layout_hit(l, 1416, 801) == 6
+    assert layout_tiles(l, 2).is_empty() && layout_tiles(l, 7).is_empty()
+}
+
+test "focus scrolls just enough and does not squeeze neighbouring windows" {
+    let l = layout_new()
+    layout_open(mut l, 3)
+    let opened = layout_tiles(l, 0)
+    assert opened.len() == 3 && opened[1].app == 3 && opened[1].w == 450
+    assert opened[0].w == 788 && opened[0].x == 24 && opened[2].w == 586
+    layout_step(mut l, 1)
+    let shifted = layout_tiles(l, 0)
+    assert shifted[0].x == -444 && shifted[2].x == 830
+    assert layout_hit(l, 24, 86) == 0 && layout_hit(l, 23, 86) == 6
+    layout_goto(mut l, 1)
+    layout_open(mut l, 5)
+    assert l.space == 0 && layout_tiles(l, 0)[2].x == 830
+    layout_reorder(mut l, -1)
+    assert layout_focus(l) == 5 && layout_tiles(l, 0)[1].app == 5
+    layout_open(mut l, 0)
+    assert layout_tiles(l, 0)[0].x == 24
+}
+
+test "stack, resize and fullscreen can be reversed independently" {
+    let l = layout_new()
+    layout_stack(mut l)
+    let stack = layout_tiles(l, 0)
+    assert stack[0].x == stack[1].x && stack[0].w == stack[1].w
+    assert layout_hit(l, 600, 434) == 0 && layout_hit(l, 600, 435) == 6
+    assert layout_hit(l, 600, 453) == 5
+    layout_step(mut l, 1)
+    for w in [870i32, 450, 610] {
+        layout_resize(mut l)
+        assert layout_tiles(l, 0)[1].w == w
+    }
+    layout_full(mut l)
+    assert l.full && layout_tiles(l, 0).len() == 1
+    assert layout_hit(l, 24, 86) == 5 && layout_hit(l, 1415, 801) == 5
+    layout_full(mut l)
+    layout_stack(mut l)
+    let split = layout_tiles(l, 0)
+    assert split[0].w == 610 && split[1].w == 586 && split[1].h == 716
+}
+
+test "workspaces follow moved windows, retain one empty row and prune gaps" {
+    let l = layout_new()
+    layout_move(mut l, 1)
+    assert l.space == 1 && layout_focus(l) == 0 && layout_space(l, 5) == 0
+    layout_move(mut l, 1)
+    assert l.space == 2 && l.count == 4 && layout_focus(l) == 0
+    layout_close(mut l, 2)
+    assert l.space == 1 && l.count == 3 && layout_focus(l) == 0
+    layout_move(mut l, -1)
+    assert l.space == 0 && l.count == 2 && layout_focus(l) == 0
+    layout_close(mut l, 5)
+    layout_close(mut l, 0)
+    layout_full(mut l)
+    assert l.space == 0 && l.count == 1 && !l.full && layout_focus(l) == 6
+    layout_open(mut l, 2)
+    assert l.space == 0 && l.count == 2 && layout_focus(l) == 2
+}

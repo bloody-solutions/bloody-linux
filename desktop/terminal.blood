@@ -1,0 +1,81 @@
+namespace desktop
+
+priv fn elapsed(seconds: u64) -> str {
+    if seconds < 60 { return "$seconds sec" }
+    if seconds < 3600 { return "${seconds/60} min  ${seconds%60} sec" }
+    "${seconds/3600} h  ${seconds/60%60} min"
+}
+
+priv fn fetch_view(g: u64,s: Desk,t: Tile,y: i32,c: u32) needs { Draw } {
+    let x = t.x+32
+    let big = t.w >= 685
+    label(g,x,y,"❯",20,c,2)
+    label(g,x+26,y,"fetch",18,TEXT,2)
+    if big {
+        drop(g,x-6,y+67,189)
+        x += 222
+    }
+    let h = y+48
+    label(g,x,h,"Bloody Linux",24,TEXT,1)
+    let keys = ["Host","Kernel","Shell","Uptime","Memory","Profile"]
+    let vals = [s.machine.clone(),s.kernel.clone(),"Bloody Desktop",elapsed(s.uptime),
+        "${s.used} MiB / ${s.total} MiB","Generation ${s.generation}"]
+    for i in 0..6u64 {
+        let v = h+46+i.to_i32()*28
+        label(g,x,v,keys[i],17,c,2)
+        label(g,x+107,v,fit(g,vals[i],t.x+t.w-x-124,17,2),17,0xe9e5ed,2)
+    }
+    let swatches: [u32;8] = [0xff6a86,0xf6a074,0xf2d88f,0x93d9ab,0x86dbd9,0x85b5fd,0xc0a1f7,0xf2bedf]
+    for i in 0..8u64 { circle(g,x+9+i.to_i32()*27,h+238,9,swatches[i]) }
+}
+
+priv fn terminal_view(mut f: Frame, s: Desk, t: Tile) needs { Draw } {
+    let g = f.g
+    let x = t.x+32
+    let top = t.y+79
+    if t.h>600 && t.w>=610 && s.fetch && s.output.is_empty() { hints(mut f,t) }
+    let info = if s.fetch { 342i32 } else { 0i32 }
+    let height = info+(s.output.len().to_i32()+1)*25
+    let overflow = height - (t.h-102)
+    let lift = if overflow > s.scroll[0]*25 { overflow-s.scroll[0]*25 } else { 0i32 }
+    let y = top-lift
+    if s.fetch && y+info > top { fetch_view(g,s,t,y,f.accent) }
+    y += info
+    for row in s.output {
+        if y >= top-24 && y < t.y+t.h-2 {
+            let c = if row.starts_with("❯") { f.accent } else { 0xe7dfe9u32 }
+            label(g,x,y,fit(g,row,t.w-64,16,2),16,c,2)
+        }
+        y += 25
+    }
+    let prefix = "${s.machine} ~"
+    let available = t.w-134
+    let head = fit(g,prefix,available/2,17,2)
+    label(g,x,y,head,17,0x94dfcb,2)
+    let px = x+text_width(g,head,17,2)+13
+    label(g,px,y,"❯",18,f.accent,2)
+    let width = t.x+t.w-px-62
+    let cmd = s.input[0]
+    let length = text_width(g,cmd,17,2)
+    let offset = if length > width { length-width } else { 0i32 }
+    clip(g,px+22,y-1,width+17,30)
+    label(g,px+22-offset,y,cmd,17,TEXT,2)
+    if layout_focus(s.l)==0 && s.overlay.is_empty() {
+        box(g,px+23+length-offset,y+1,9,20,1,f.accent)
+    }
+    unclip(g)
+}
+
+priv fn hints(mut f: Frame, t: Tile) needs { Draw } {
+    let x = t.x+32
+    let y = t.y+t.h-62
+    for item in [("F1","Shortcuts","help"),("Alt + Space","Apps","launcher"),("Alt + O","Overview","overview")] {
+        let w = text_width(f.g,item.0,13,2)+18
+        box(f.g,x,y,w,28,8,TEXT,0.085)
+        label(f.g,x+9,y+6,item.0,13,TEXT,2)
+        label(f.g,x+w+10,y+5,item.1,14,SOFT)
+        let size = w+10+text_width(f.g,item.1,14)
+        hit(mut f,x,y,size,28,item.2)
+        x += size+28
+    }
+}

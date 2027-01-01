@@ -1,0 +1,48 @@
+namespace desktop
+
+priv fn overview(mut f: Frame,s: Desk) needs { Draw } {
+    let g = f.g
+    let total = s.l.count
+    let start = if s.l.space<=1 || total<=3 { 0u64 }
+        else if s.l.space==total-1 { total-3 } else { s.l.space-1 }
+    let shown = if total>3 { 3u64 } else { total }
+    let top = 83 + (3-shown.to_i32())*124
+    centre(g,720,24,"Workspaces",23,TEXT,1)
+    for i in 0..shown {
+        let space = i+start
+        let y = top+248*i.to_i32()
+        let row = layout_tiles(s.l,space)
+        let selected = s.l.space==space
+        box(g,146,y,1148,225,22,if selected { f.accent } else { TEXT },if selected { 0.13 } else { 0.04 })
+        if selected { stroke_box(g,146,y,1148,225,22,f.accent,0.85,2.0) }
+        let name = if row.is_empty() { "New workspace" } else { "Workspace ${space+1}" }
+        label(g,186,y+84,name,18,TEXT,1)
+        label(g,186,y+119,"Mod + ${space+1}",15,SOFT,2)
+        hit(mut f,146,y,1148,225,"space",space)
+        if row.is_empty() {
+            box(g,667,y+87,230,51,24,f.accent,0.14)
+            centre(g,782,y+101,"+   Open an app",17,f.accent,1)
+            hit(mut f,667,y+87,230,51,"new",space)
+            continue
+        }
+        let left = row[0].x
+        let last = row[row.len()-1]
+        let width = last.x+last.w-left
+        let zoom = if width>3090 { 844.0/width.to_f64() } else { 0.27 }
+        let dx = 808.0-width.to_f64()*zoom/2.0
+        let dy = y.to_f64()+112.5-358.0*zoom
+        let small = Frame { g, accent: f.accent }
+        Draw.save(g)
+        Draw.translate(g,dx-left.to_f64()*zoom,dy-86.0*zoom)
+        Draw.scale(g,zoom,zoom)
+        for t in row {
+            let at = dx+(t.x-left).to_f64()*zoom
+            let pos = dy+(t.y-86).to_f64()*zoom
+            hit(mut f,at.to_i32(),pos.to_i32(),(t.w.to_f64()*zoom).to_i32(),
+                (t.h.to_f64()*zoom).to_i32(),"open",t.app)
+            tile_window(mut small,s,t)
+        }
+        Draw.restore(g)
+    }
+    centre(g,720,849,"↑ ↓   Switch workspace       Enter   Select       Esc   Close",15,SOFT)
+}

@@ -1,0 +1,36 @@
+namespace desktop
+
+priv fn scroll_limit(s: Desk,t: Tile) -> i32 {
+    let compact = t.h<500
+    let value = match t.app {
+        0 => s.output.len().to_i32()+1+(if s.fetch { 14 } else { 0 })-(t.h-102)/25
+        1 => s.notes.len().to_i32()-if compact { 2 } else { 8 }
+        2 => s.processes.len().to_i32()-if compact { 2 } else { 11 }
+        4 => s.profiles.len().to_i32() + (425-t.h)/48
+        5 => if s.viewing.is_empty() {
+            let cols = file_row_size(t.w)
+            (s.names.len().to_i32()+cols-1)/cols - (t.h-177)/file_height(t.h)
+        } else { s.preview.len().to_i32()-(t.h-187)/24 }
+        _ => 0
+    }
+    if value>0 { value } else { 0 }
+}
+
+priv fn wheel(mut s: Desk,e: Event) {
+    if e.dy==0 && e.dx==0 { return }
+    let dir = if e.dy>0 || e.dx<0 { -1i32 } else { 1i32 }
+    if s.overlay=="overview" { input_space(mut s,dir); return }
+    if !s.overlay.is_empty() { return }
+    if e.alt || e.super_key || s.my<80 { input_space(mut s,dir); return }
+    if e.shift || e.dx!=0 { layout_step(mut s.l,dir); return }
+    let id = layout_hit(s.l,s.mx,s.my)
+    for t in layout_tiles(s.l,s.l.space) {
+        if t.app!=id { continue }
+        let limit = scroll_limit(s,t)
+        if limit==0 { break }
+        let n = s.scroll[id]+if id==0 { -dir } else { dir }
+        s.scroll[id] = if n<0 { 0 } else if n>limit { limit } else { n }
+        return
+    }
+    layout_step(mut s.l,dir)
+}

@@ -1,0 +1,80 @@
+namespace desktop
+
+priv fn status_reply(mut s: Desk, reply: str) {
+    let parts = std.text.split_whitespace(reply)
+    if parts.len() < 4 || parts[0] != "Generation" { return }
+    s.generation = parts[1].clone()
+    s.machine = parts[2].clone()
+    let fields = reply.split("[")
+    if fields.len() < 2 { return }
+    for id in 1..4u64 {
+        s.enabled[id-1] = fields[1].contains(package_name(id))
+    }
+    if enabled(s, 1) { post(mut s, "notes", "notes") } else { s.notes = [] }
+    if enabled(s, 2) { post(mut s, "ps", "ps") } else { s.processes = [] }
+    if !enabled(s, 3) { s.calc = "" }
+}
+
+priv fn stats_reply(mut s: Desk, reply: str) {
+    let info = std.text.split_whitespace(reply)
+    if info.len() != 5 { return }
+    let total = std.num.parse_u64(info[1]) ?? 0
+    let used = std.num.parse_u64(info[0]) ?? 0
+    if total == 0 || total > 1048576 || used > total { return }
+    s.total = total
+    s.used = used
+    s.uptime = std.num.parse_u64(info[2]) ?? 0
+    s.load = info[3].clone()
+    s.kernel = info[4].clone()
+}
+
+priv fn terminal_reply(mut s: Desk, cmd: str, text: str) {
+    let words = std.text.split_whitespace(cmd)
+    if words.is_empty() { return }
+    s.log_width = 0
+    for row in text.lines() { s.log.push(row.clone()) }
+    if s.log.len() > 512 { s.log = s.log.slice(s.log.len()-512, s.log.len()) }
+    match words[0] {
+        "undo" | "add" | "remove" | "switch" | "name" | "apply" => sessions(mut s)
+        "notes" => if enabled(s, 1) { post(mut s, "notes", "notes") }
+        _ => ()
+    }
+}
+
+priv fn receive(mut s: Desk, req: Request, text: str) {
+    match req.kind {
+        "status" => status_reply(mut s, text)
+        "stats" => stats_reply(mut s, text)
+        "log" => terminal_reply(mut s, req.cmd, text)
+        "profiles" => s.profiles = text.lines()
+        "change" => { notify(mut s, text); sessions(mut s) }
+        "calc" => s.calc = text.clone()
+        "ps" => s.processes = text.lines()
+        "notes" => s.notes = if text.starts_with("No notes yet.") { [] } else { text.lines() }
+        "edit" => { notify(mut s, text); post(mut s, "notes", "notes") }
+        "view" => { s.file_width = 0; s.contents = text.lines() }
+        "files" => {
+            if text.starts_with("Cannot list ") {
+                notify(mut s, text)
+            } else {
+                s.path = req.cmd[3..].clone()
+                s.names = if text.is_empty() { [] } else { text.split("  ") }
+                s.viewing = ""
+                s.scroll[5] = 0
+            }
+        }
+        _ => notify(mut s, text)
+    }
+}
+
+priv fn flush(mut s: Desk, mut child: std.sys.IoChild) needs { std.sys.Clock } fails { LinkError } {
+    let i = 0u64
+    while i < s.queue.len() {
+        let item = s.queue[i].clone()
+        let text = request(mut child, item.cmd)?
+        receive(mut s, item, text)
+        i += 1
+    }
+    s.queue = []
+    reflow(mut s)
+}

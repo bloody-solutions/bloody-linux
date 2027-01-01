@@ -1,0 +1,51 @@
+namespace desktop
+
+priv fn capture(d: Display,mut f: Frame,s: Desk,bg: u64,path: str) needs { Draw } fails { LinkError } {
+    scene(mut f,s,bg,s.l,0)
+    if !present(d) || !screenshot(d,path) { fail LinkError { message: "Cannot render $path." } }
+}
+
+// Always a live VM. No changes land on the user's saved volume.
+priv fn demo(d: Display,mut s: Desk,mut child: std.sys.IoChild)
+    needs { Draw, std.sys.Clock, std.sys.Stdio } fails { LinkError, std.sys.IoError } {
+    let bg = backdrop(0)
+    defer Draw.destroy_surface(bg)
+    let f = Frame { g: d.g, accent: tint(0) }
+    let bad = LinkError { message: "Unexpected live guest data." }
+    if s.saved || s.total<=1 || !s.names.contains("etc/") || s.generation!="1" { fail bad }
+    capture(d,mut f,s,bg,"build/desktop.png")?
+    render_cost(d,mut f,s,bg)?
+    check_navigation(d,mut f,mut s,bg,mut child)?
+    keyboard(mut s,Event { kind: "key", key: 32, alt: true })
+    capture(d,mut f,s,bg,"build/launcher.png")?
+    pointer(mut s,f,Event { kind: "down",button: 1,x: 540,y: 176 })
+    if s.overlay!="launcher" { fail bad }
+    keyboard(mut s,Event { kind: "text", text: "calc" })
+    keyboard(mut s,Event { kind: "key", key: 13 })
+    if layout_focus(s.l)!=3 { fail bad }
+    keyboard(mut s,Event { kind: "text", text: "6 * 7" })
+    keyboard(mut s,Event { kind: "key", key: 13 })
+    flush(mut s,mut child)?
+    if s.calc!="42" { fail bad }
+    capture(d,mut f,s,bg,"build/columns.png")?
+    open_app(mut s,1)
+    s.input[1] = "Try Alt + O for the workspace overview"
+    submit(mut s,1)
+    flush(mut s,mut child)?
+    if s.notes.len()!=1 || !s.notes[0].contains("Alt + O") { fail bad }
+    change_app(mut s,2)
+    flush(mut s,mut child)?
+    if !enabled(s,2) || s.processes.len()<2 { fail bad }
+    s.toast = ""
+    open_app(mut s,2)
+    flush(mut s,mut child)?
+    capture(d,mut f,s,bg,"build/system.png")?
+    overlay(mut s,"overview")
+    capture(d,mut f,s,bg,"build/overview.png")?
+    open_app(mut s,4)
+    capture(d,mut f,s,bg,"build/settings.png")?
+    click(mut s,"undo",0)
+    flush(mut s,mut child)?
+    if enabled(s,2) || s.generation!="1" || s.notes.len()!=1 { fail bad }
+    std.sys.Stdio.write_out("PASS  desktop, files, quick settings, launcher, calculation, notes, processes and rollback\n")?
+}

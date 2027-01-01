@@ -1,0 +1,71 @@
+namespace desktop
+
+priv fn input_test_desk() -> Desk {
+    provide { std.sys.Clock.Fixed } { initial(false) }
+}
+
+test "launcher filters aliases without leaking shortcuts into the terminal" {
+    let s = input_test_desk()
+    let ids = matches("")
+    assert ids.len() == 6 && ids[0] == 0 && ids[1] == 5
+    keyboard(mut s, Event { kind: "key", alt: true, key: 32 })
+    keyboard(mut s, Event { kind: "text", alt: true, text: " " })
+    assert s.overlay == "launcher" && s.query.is_empty()
+    keyboard(mut s, Event { kind: "key", key: INPUT_UP })
+    assert s.choice == 5
+    keyboard(mut s, Event { kind: "text", text: "MaTH" })
+    assert s.choice == 0 && matches(s.query).len() == 1
+    keyboard(mut s, Event { kind: "key", key: 13 })
+    assert s.overlay.is_empty() && layout_focus(s.l) == 3 && s.input[0].is_empty()
+}
+
+test "super tap opens launcher and a chord leaves it closed" {
+    let s = input_test_desk()
+    keyboard(mut s, Event { kind: "key", key: INPUT_LGUI, super_key: true })
+    keyboard(mut s, Event { kind: "keyup", key: INPUT_LGUI })
+    assert s.overlay == "launcher"
+    keyboard(mut s, Event { kind: "key", key: 27 })
+    keyboard(mut s, Event { kind: "key", key: INPUT_LGUI, super_key: true })
+    keyboard(mut s, Event { kind: "key", key: INPUT_RIGHT, super_key: true })
+    keyboard(mut s, Event { kind: "keyup", key: INPUT_LGUI })
+    assert s.overlay.is_empty() && layout_focus(s.l) == 5
+    keyboard(mut s, Event { kind: "key", key: INPUT_DOWN, alt: true, shift: true })
+    assert s.l.space == 1 && layout_focus(s.l) == 5
+    keyboard(mut s, Event { kind: "key", key: 'o', alt: true })
+    keyboard(mut s, Event { kind: "key", key: INPUT_UP })
+    assert s.l.space == 0 && s.overlay == "overview"
+    keyboard(mut s, Event { kind: "key", key: 13 })
+    assert s.overlay.is_empty() && layout_focus(s.l) == 0
+}
+
+test "history restores a UTF-8 draft and clearing output keeps commands" {
+    let s = input_test_desk()
+    keyboard(mut s, Event { kind: "text", text: "status" })
+    keyboard(mut s, Event { kind: "key", key: 13 })
+    assert s.queue[s.queue.len()-1].cmd == "status"
+    keyboard(mut s, Event { kind: "text", text: "naïve🍀" })
+    keyboard(mut s, Event { kind: "key", key: 8 })
+    assert s.input[0] == "naïve"
+    keyboard(mut s, Event { kind: "key", key: INPUT_UP })
+    assert s.input[0] == "status"
+    keyboard(mut s, Event { kind: "key", key: INPUT_DOWN })
+    assert s.input[0] == "naïve"
+    keyboard(mut s, Event { kind: "key", key: 'l', ctrl: true })
+    assert s.log.is_empty() && !s.fetch && s.history.len() == 1
+}
+
+test "disabled apps, control characters, partial scalars and overlays block text" {
+    let s = input_test_desk()
+    open_app(mut s, 1)
+    s.enabled[0] = false
+    keyboard(mut s, Event { kind: "text", text: "blocked" })
+    assert s.input[1].is_empty()
+    s.enabled[0] = true
+    keyboard(mut s, Event { kind: "text", text: "one\noff" })
+    keyboard(mut s, Event { kind: "key", key: INPUT_F1 })
+    keyboard(mut s, Event { kind: "text", text: "x" })
+    assert s.overlay == "help" && s.input[1].is_empty()
+    let text = "é"
+    assert !input_edit(mut text, Event { kind: "text", text: "é" }, 3)
+    assert text == "é"
+}

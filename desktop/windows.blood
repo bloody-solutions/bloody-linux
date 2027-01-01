@@ -1,0 +1,63 @@
+namespace desktop
+
+priv fn top_strip(mut f: Frame, s: Desk, t: Tile, selected: bool) needs { Draw } {
+    let g = f.g
+    let x = t.x
+    let y = t.y
+    let w = t.w
+    let end = x+w
+    box(g,x,y,w,56,0,0x231f29,if selected { 0.9 } else { 0.62 })
+    line(g,x,y+55,end,y+55,1,TEXT,0.07)
+    icon(g,t.app,x+19,y+14,28,f.accent)
+    label(g,x+59,y+17,app_name(t.app),16,TEXT,1)
+    if t.app == 0 { label(g,x+156,y+18,"~",15,SOFT,2) }
+    for i in 0..3i32 {
+        let act = ["resize","full","x"][i.to_u64()]
+        let px = end-110+39*i
+        let over = s.mx>=px-16 && s.mx<=px+16 && s.my>=y+11 && s.my<y+45
+        if over || i==2 { circle(g,px,y+28,14,if i==2 { f.accent } else { TEXT },if over { 0.3 } else { 0.1 }) }
+        symbol(g,act,px,y+28,if i==2 { f.accent } else { SOFT })
+        hit(mut f,px-17,y+10,34,36,act,t.app)
+    }
+}
+
+priv fn disabled_view(mut f: Frame,t: Tile) needs { Draw } {
+    let x = t.x+t.w/2
+    let y = t.y+t.h/2+26
+    icon(f.g,t.app,x-30,y-105,60,f.accent)
+    centre(f.g,x,y-23,"${app_name(t.app)} is off",21,TEXT,1)
+    centre(f.g,x,y+15,"Enable it in a new setup. You can undo this later.",14,SOFT)
+    box(f.g,x-106,y+54,212,43,20,f.accent)
+    centre(f.g,x,y+65,"Enable ${app_name(t.app)}",15,DARK,1)
+    hit(mut f,x-106,y+54,212,43,"toggle",t.app)
+}
+
+priv fn tile_window(mut f: Frame, s: Desk, t: Tile) needs { Draw } {
+    let g = f.g
+    let selected = layout_focus(s.l) == t.app
+    for i in 1..5i32 {
+        stroke_box(g,t.x-i,t.y-i+4,t.w+i*2,t.h+i*2,22+i,0x07040c,0.07,4.0)
+    }
+    clip(g,t.x,t.y,t.w,t.h,21)
+    box(g,t.x,t.y,t.w,t.h,0,if t.app==0 { 0x100f19 } else { PANEL },if t.app==0 { 0.87 } else { 0.976 })
+    hit(mut f,t.x,t.y,t.w,t.h,"focus",t.app)
+    top_strip(mut f,s,t,selected)
+    clip(g,t.x,t.y+56,t.w,t.h-56)
+    if !enabled(s,t.app) && t.app != 2 {
+        disabled_view(mut f,t)
+    } else {
+        match t.app {
+            0 => terminal_view(mut f,s,t)
+            1 => notes_view(mut f,s,t)
+            2 => system_view(mut f,s,t)
+            3 => calc_view(mut f,s,t)
+            4 => settings_view(mut f,s,t)
+            5 => files_view(mut f,s,t)
+            _ => ()
+        }
+    }
+    unclip(g)
+    unclip(g)
+    if selected { stroke_box(g,t.x,t.y,t.w,t.h,21,f.accent,0.98,2.4) }
+    else { stroke_box(g,t.x,t.y,t.w,t.h,21,TEXT,0.19,1.3) }
+}

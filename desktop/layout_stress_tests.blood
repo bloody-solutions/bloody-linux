@@ -1,0 +1,56 @@
+namespace desktop
+
+priv fn layout_sound(l: Layout) -> bool {
+    if l.count < 1 || l.count > 7 || l.space >= l.count { return false }
+    let seen: [bool; 6] = [false; 6]
+    for s in 0..l.count {
+        let row = l.rows[s]
+        if (row.length == 0) != (s + 1 == l.count) { return false }
+        if row.length == 0 { continue }
+        if row.cursor >= row.length { return false }
+        for i in 0..row.length {
+            let app = row.ids[i]
+            if app >= 6 || seen[app] || layout_space(l, app) != s { return false }
+            seen[app] = true
+            let mate = l.partner[app]
+            if mate == 6 { continue }
+            if l.partner[mate] != app { return false }
+            if i > 0 && row.ids[i-1] == mate { continue }
+            if i + 1 == row.length || row.ids[i+1] != mate { return false }
+        }
+        let tiles = layout_tiles(l, s)
+        let full = l.full && s == l.space
+        let actual = if full { 0u64 } else { row.cursor }
+        let n = if full { 1u64 } else { row.length }
+        if tiles.len() != n || tiles[actual].app != row.ids[row.cursor] { return false }
+        if tiles[actual].x < 24 || tiles[actual].x + tiles[actual].w > 1416 { return false }
+        for i in 1..n {
+            let a = tiles[i-1]
+            let b = tiles[i]
+            if b.x < a.x + a.w + 18 && (b.x != a.x || b.y < a.y + a.h + 18) { return false }
+        }
+    }
+    true
+}
+
+test "mixed operations preserve unique placement and keep the focused window visible" {
+    let l = layout_new()
+    let seed = 937u64
+    for _i in 0..512u64 {
+        seed = (seed * 48271) % 2147483647
+        let dir: i32 = if seed % 2 == 0 { -1 } else { 1 }
+        let app = (seed / 32) % 7
+        match (seed / 2) % 11 {
+            0 | 1 | 2 => layout_open(mut l, app)
+            3 => layout_close(mut l, app)
+            4 => layout_resize(mut l)
+            5 => layout_stack(mut l)
+            6 => layout_reorder(mut l, dir)
+            7 => layout_move(mut l, dir)
+            8 => layout_goto(mut l, app)
+            9 => layout_full(mut l)
+            _ => layout_step(mut l, dir)
+        }
+        assert layout_sound(l)
+    }
+}

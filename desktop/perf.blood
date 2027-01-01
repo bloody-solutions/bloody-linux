@@ -1,0 +1,26 @@
+namespace desktop
+
+// Same live scene, same texture upload. Alternate pair order to reduce drift.
+priv fn render_cost(d: Display, mut f: Frame, s: Desk, bg: u64)
+    needs { Draw, std.sys.Clock, std.sys.Stdio } fails { LinkError, std.sys.IoError } {
+    let samples: Vec<Vec<u64>> = [[], []]
+    for pair in 0..10u64 {
+        for turn in 0..2u64 {
+            let which = (pair+turn)%2
+            let timer = std.time.Timer.start()
+            let paper = if which==0 { bg } else { backdrop(s.theme) }
+            scene(mut f,s,paper,s.l,0)
+            let ok = present(d)
+            if which==1 { Draw.destroy_surface(paper) }
+            let ns = timer.elapsed_ns()
+            if !ok { fail LinkError { message: "Failed to draw test frame." } }
+            if pair>0 { samples[which].push(ns) }
+        }
+    }
+    for i in 0..2u64 {
+        samples[i].sort()
+        let mode = if i==0 { "cached" } else { "redrawn" }
+        let us = samples[i][4]/1000
+        std.sys.Stdio.write_out("1440x900, $mode wallpaper, median $us us/frame (9 samples)\n")?
+    }
+}
