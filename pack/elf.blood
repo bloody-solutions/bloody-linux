@@ -1,0 +1,52 @@
+namespace pack
+
+// Static PIE may carry PT_DYNAMIC for self-relocation, but never DT_NEEDED.
+// Both PT_INTERP and a dependency would require a loader absent from this image.
+priv fn self_contained(data: [u8], start: u64, size: u64) -> bool {
+    if size % 16 != 0 { return false }
+    for i in 0..(size / 16) {
+        let tag = std.bytes.load_u64_le(data, start + i * 16)
+        if tag == 0 { return true }
+        if tag == 1 { return false }
+    }
+    false
+}
+
+// Check the Linux ELF64 loading contract needed for /init. Ignore section headers,
+// which need not exist in a stripped executable. Bound every read before use.
+priv fn static_init(data: [u8]) -> bool {
+    if data.len < 64 || std.bytes.load_u32_le(data, 0) != 0x464c457f { return false }
+    if data[4] != 2 || data[5] != 1 || data[6] != 1 { return false }
+    let kind = std.bytes.load_u16_le(data, 16)
+    if kind != 2 && kind != 3 { return false }
+    if std.bytes.load_u16_le(data, 18) != 62 || std.bytes.load_u32_le(data, 20) != 1 { return false }
+    if std.bytes.load_u16_le(data, 52) != 64 || std.bytes.load_u16_le(data, 54) != 56 { return false }
+
+    let entry = std.bytes.load_u64_le(data, 24)
+    let table = std.bytes.load_u64_le(data, 32)
+    let count = std.bytes.load_u16_le(data, 56).to_u64()
+    if table < 64 || table > data.len || count > (data.len - table) / 56 { return false }
+    if count == 0 || count * 56 > 65536 { return false }
+
+    let executable = false
+    for i in 0..count {
+        let at = table + i * 56
+        let segment = std.bytes.load_u32_le(data, at)
+        if segment == 3 { return false }
+        if segment != 1 && segment != 2 { continue }
+        let offset = std.bytes.load_u64_le(data, at + 8)
+        let size = std.bytes.load_u64_le(data, at + 32)
+        if offset > data.len || size > data.len - offset { return false }
+        if segment == 2 {
+            if !self_contained(data, offset, size) { return false }
+            continue
+        }
+        let address = std.bytes.load_u64_le(data, at + 16)
+        let memory = std.bytes.load_u64_le(data, at + 40)
+        if memory < size || memory > std.u64.MAX - address { return false }
+        if address % 4096 != offset % 4096 { return false }
+        let flags = std.bytes.load_u32_le(data, at + 4)
+        if (flags & 1) != 0 && entry >= address && entry - address < size { executable = true }
+    }
+    executable
+}

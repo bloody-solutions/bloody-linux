@@ -1,0 +1,135 @@
+namespace pack
+
+// ELF64 fixture with a single executable load segment and space for a second
+// program header. It is parsed as data only.
+priv fn sample_init() -> Vec<u8> {
+    let code: Vec<u8> = Vec.filled(200, 0)
+    code[0] = 127
+    code[1] = 'E'
+    code[2] = 'L'
+    code[3] = 'F'
+    code[4] = 2
+    code[5] = 1
+    code[6] = 1
+    code[16] = 2
+    code[18] = 62
+    code[20] = 1
+    code[24] = 192
+    code[26] = 64
+    code[32] = 64
+    code[52] = 64
+    code[54] = 56
+    code[56] = 1
+    code[64] = 1
+    code[68] = 5
+    code[82] = 64
+    code[96] = 200
+    code[104] = 200
+    move code
+}
+
+test "reject short files, other architectures, invalid offsets and non-executable entry points" {
+    let program = sample_init()
+    assert static_init(program)
+    for length in 0..program.len() { assert !static_init(program.view_of()[0..length]) }
+    let offsets: Vec<u64> = [0, 4, 5, 6, 16, 18, 20, 24, 39, 52, 54, 57, 79, 103]
+    for offset in offsets {
+        let broken = program.clone()
+        broken[offset] = 255
+        assert !static_init(broken)
+    }
+    program[68] = 4
+    assert !static_init(program)
+}
+
+test "accept static PIE but reject interpreters and needed libraries" {
+    let program = sample_init()
+    program[16] = 3
+    program[56] = 2
+    program[120] = 3
+    assert !static_init(program)
+    program[120] = 2
+    program[128] = 176
+    program[152] = 16
+    assert static_init(program)
+    program[176] = 1
+    assert !static_init(program)
+    program[176] = 5
+    assert !static_init(program)
+}
+
+test "reject hazardous path components" {
+    let invalid: Vec<str> = ["", ".", "..", "a/b", "a\\b", "a\nb"]
+    for part in invalid { assert !safe_component(part) }
+    assert safe_component("issue.net")
+}
+
+test "reject symlinks, archive terminator and reserved paths" {
+    let bad: Vec<str> = ["init", "dev/console", "dev/null", "TRAILER!!!"]
+    for name in bad {
+        assert (try regular_entry(name, .File)).is_err()
+        assert (try regular_entry(name, .Dir)).is_err()
+    }
+    assert (try regular_entry("etc/link", .Symlink)).is_err()
+    assert (try regular_entry("run/fifo", .Other)).is_err()
+    let program = sample_init()
+    assert (try image(program, [Entry { name: "usr", directory: false }])).is_err()
+    let duplicate = Entry { name: "etc/issue", directory: false }
+    assert (try image(program, [duplicate.clone(), duplicate.clone()])).is_err()
+}
+
+test "deterministic newc encodes sorted paths, fixed metadata, device nodes and zero padding" {
+    let program = sample_init()
+    let entries: Vec<Entry> = [
+        Entry { name: "etc", directory: true },
+        Entry { name: "etc/sub", directory: true },
+        Entry { name: "etc/sub/x", directory: false, data: std.bytes.of_str("abc") },
+        Entry { name: "etc/.config", directory: false },
+    ]
+    let first = image(program, entries.clone())?
+    entries.reverse()
+    let second = image(program, move entries)?
+    assert std.bytes.eq(first.view_of(), second.view_of())
+    assert first.len() % 512 == 0
+    let paths: Vec<str> = [
+        "bin", "dev", "dev/console", "dev/null", "etc", "etc/.config", "etc/sub",
+        "etc/sub/x", "home", "init", "mnt", "proc", "root", "run", "state",
+        "store", "sys", "tmp", "usr", "usr/bin", "var", "TRAILER!!!",
+    ]
+    let data = first.view_of()
+    let at: u64 = 0
+    for i in 0..paths.len() {
+        let header = std.text.from_utf8_slice(data[at..at + 110])?
+        let path = paths[i]
+        assert header[0..6] == "070701"
+        let inode = std.num.parse_u64_radix(header[6..14], 16)?
+        assert inode == (if path == "TRAILER!!!" { 0 } else { i + 1 })
+        let mode = std.num.parse_u64_radix(header[14..22], 16)?
+        assert header[22..38] == "0000000000000000"
+        assert header[46..54] == "00000000"
+        let size = std.num.parse_u64_radix(header[54..62], 16)?
+        let device = header[78..94]
+        let name_size = std.num.parse_u64_radix(header[94..102], 16)?
+        assert name_size == path.len() + 1
+        at += 110
+        assert std.bytes.eq(data[at..at + path.len()], path)
+        at += path.len()
+        assert data[at] == 0
+        at += 1
+        while at % 4 != 0 { assert data[at] == 0; at += 1 }
+        match path {
+            "dev/console" => { assert mode == 0o020600; assert device == "0000000500000001" }
+            "dev/null" => { assert mode == 0o020666; assert device == "0000000100000003" }
+            "init" => { assert mode == 0o100755; assert std.bytes.eq(data[at..at + size], program) }
+            "etc/sub/x" => { assert mode == 0o100644; assert std.bytes.eq(data[at..at + size], "abc") }
+            "etc/.config" => { assert mode == 0o100644; assert size == 0 }
+            "tmp" => assert mode == 0o041777
+            "root" | "state" => assert mode == 0o040700
+            "TRAILER!!!" => assert mode == 0
+            _ => assert mode == 0o040755
+        }
+        at += size
+        while at % 4 != 0 { assert data[at] == 0; at += 1 }
+    }
+    while at < data.len { assert data[at] == 0; at += 1 }
+}
