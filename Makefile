@@ -36,7 +36,7 @@ kernel: build/bzImage
 build/bzImage: tools/kernel.sh tools/kernel.config | build
 	sh tools/kernel.sh
 disk: build/bloody-linux.img
-build/bloody-linux.img: $(IMAGE) $(KERNEL) bios/boot.S bios/image.sh
+build/bloody-linux.img: $(IMAGE) $(KERNEL) bios/boot.S bios/load.inc bios/image.sh
 	sh bios/image.sh "$(KERNEL)" $(IMAGE) $@
 live: build/bloody-linux.img
 	QEMU="$(QEMU)" sh tools/vm.sh live "$(KERNEL)" $(IMAGE) $<
