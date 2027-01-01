@@ -1,0 +1,55 @@
+namespace bloody_linux
+
+test "corrupt generation falls back to the previous one until explicitly repaired" {
+    provide { std.sys.MemFs } {
+        let _ = manage("/state", ["name", "local"])
+        let _ = manage("/state", ["remove", "notes"])
+        std.sys.write_text("/state/3.conf", "name = bad\napps = ")?
+        assert load_profile("/state").name == "local"
+        assert manage("/state", ["status"]).contains("damaged")
+        assert manage("/state", ["history"]).contains("3  unreadable")
+        assert manage("/state", ["add", "monitor"]).contains("damaged")
+        assert manage("/state", ["switch", "3"]).contains("damaged")
+        assert std.sys.Fs.read_text("/state/active")? == "3 2\n"
+        assert manage("/state", ["switch", "2"]) == "Switched to generation 2."
+        assert manage("/state", ["name", "fixed"]).starts_with("Generation 4")
+        assert std.sys.Fs.read_text("/state/3.conf")? == "name = bad\napps = "
+    }
+}
+
+test "invalid pointer or unavailable generations fall back to the image" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/state")?
+        let invalid: Vec<str> = ["1 1\n", "1 -1\n", "2 0", "7 8\n", "", "1 0\njunk"]
+        for text in invalid {
+            std.sys.write_text("/state/active", text)?
+            assert load_profile("/state").name == "bloody-linux"
+            assert manage("/state", ["status"]).contains("damaged")
+        }
+        assert manage("/state", ["switch", "1"]) == "Switched to generation 1."
+        assert !manage("/state", ["status"]).contains("damaged")
+    }
+}
+
+test "profile publication refuses to replace a numbered record" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/state")?
+        std.sys.write_text("/state/2.conf", "already here")?
+        let result = try publish_profile("/state", 2, initial_profile())
+        assert result.is_err()
+        assert std.sys.Fs.read_text("/state/2.conf")? == "already here"
+        assert std.sys.Fs.list("/state")?.len() == 1
+        assert !std.sys.Fs.exists("/state/active")?
+    }
+}
+
+test "profile edits reject unreadable requests and leave the active state untouched" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/state")?
+        std.sys.Fs.write("/state/wanted.conf", [255u8])?
+        assert manage("/state", ["apply"]).contains("UTF-8")
+        std.sys.Fs.write("/state/wanted.conf", Vec.filled<u8>(4097, 32))?
+        assert manage("/state", ["apply"]).contains("4096")
+        assert !std.sys.Fs.exists("/state/active")?
+    }
+}
