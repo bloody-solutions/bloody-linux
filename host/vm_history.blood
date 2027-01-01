@@ -1,0 +1,17 @@
+namespace host
+
+// Cross the index threshold, reboot after a rollback and check the next number.
+priv fn history_smoke(state: str)
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock }
+    fails { Invalid, std.sys.IoError } {
+    let changes: Vec<(str, str)> = []
+    for n in 5..67u64 { changes.push(("name lab$n", "lab$n > ")) }
+    changes.push(("undo", "lab65 > "))
+    vm_session("run", state, changes)?
+    vm_session("run", state, [
+        ("status", "Generation 65  lab65"),
+        ("name final", "Generation 67"),
+        ("switch 66", "lab66 > "),
+        ("notes", "1. first boot")
+    ])?
+}

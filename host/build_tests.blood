@@ -42,11 +42,14 @@ test "app catalogue points to the exact stored bytes" {
     provide { std.sys.MemFs } {
         std.sys.Fs.make_dir_all("stage/root/store")?
         std.sys.Fs.make_dir_all("stage/root/etc/apps")?
-        std.sys.write_text("stage/calc", "sample")?
-        build_catalogue("stage", "calc")?
+        std.sys.write_text("stage/apps", "sample")?
+        build_catalogue("stage")?
         let name = std.sys.Fs.read_text("stage/root/etc/apps/calc")?.trim()
         assert name == std.enc.hex_32(std.crypto.sha256("sample"))
-        assert std.sys.Fs.read_text("stage/root/store/$name-calc")? == "sample"
+        assert std.sys.Fs.read_text("stage/root/etc/apps/notes")?.trim() == name
+        assert std.sys.Fs.read_text("stage/root/etc/apps/monitor")?.trim() == name
+        assert std.sys.Fs.list("stage/root/store")?.len() == 1
+        assert std.sys.Fs.read_text("stage/root/store/$name-apps")? == "sample"
     }
 }
 

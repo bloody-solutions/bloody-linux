@@ -3,11 +3,12 @@ namespace host
 priv fn dispatch(args: Vec<str>)
     needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio }
     fails { Invalid, std.sys.IoError } {
-    let usage = Invalid { message: "Use image, kernel, disk, live, direct, run, smoke, verify, benchmark or blank PATH." }
+    let usage = Invalid { message: "Use bench-guest OLD.img, image, kernel, disk, live, direct, run, smoke, verify, benchmark or blank PATH." }
     if args.len() == 2 && args[0] == "blank" {
         blank_disk(args[1])?
         return
     }
+    if args.len() == 2 && args[0] == "bench-guest" { bench_guest(args[1])?; return }
     if args.len() != 1 { fail usage }
     match args[0] {
         "image" => linux_image()?

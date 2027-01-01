@@ -33,7 +33,7 @@ priv fn archive_app(data: [u8], tree: Map<str, ArchiveBody>, app: str) fails { I
     if name.len != 65 || name[64] != 10 { fail Invalid { message: "Invalid $app catalogue entry." } }
     let id = std.text.from_utf8_slice(name[0..64]) ?? fail Invalid { message: "Bad app ID." }
     if !std.enc.is_lower_hex(id) { fail Invalid { message: "Invalid $app digest." } }
-    let exe = tree.get("store/$id-$app") ?? fail Invalid { message: "Missing $app binary." }
+    let exe = tree.get("store/$id-apps") ?? fail Invalid { message: "Missing $app binary." }
     let code = data[exe.start..exe.end]
     archive_elf(code)?
     if std.enc.hex_32(std.crypto.sha256(code)) != id {
@@ -53,7 +53,7 @@ priv fn verify_archive() needs { std.sys.Fs, std.sys.Stdio } fails { Invalid, st
     }
     let binaries = 0u64
     for path in tree.keys_view() { if path.starts_with("store/") { binaries += 1 } }
-    if binaries != 3 { fail Invalid { message: "Expected exactly three store binaries." } }
+    if binaries != 1 { fail Invalid { message: "Expected exactly one application bundle." } }
     let init = tree.get("init") ?? fail Invalid { message: "Missing init." }
     archive_elf(data.view_of()[init.start..init.end])?
     for app in ["notes", "calc", "monitor"] { archive_app(data, tree, app)? }

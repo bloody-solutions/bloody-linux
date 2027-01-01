@@ -54,7 +54,7 @@ test "edited application bytes invalidate the catalogue digest" {
     buf.append_move(move code)
     let tree: Map<str, ArchiveBody> = Map.new()
     tree.insert("etc/apps/calc", ArchiveBody { start: 0, end: 65 })
-    tree.insert("store/$id-calc", ArchiveBody { start: 65, end: 129 })
+    tree.insert("store/$id-apps", ArchiveBody { start: 65, end: 129 })
     archive_app(buf, tree, "calc")?
     buf[128] = 1
     assert (try archive_app(buf, tree, "calc")).is_err()

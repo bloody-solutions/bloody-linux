@@ -33,6 +33,7 @@ priv fn smoke() needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio,
         ("4", "Setup number or Enter"),
         ("", "Nothing changed."),
         ("monitor", "monitor is off"),
+        ("ps", "monitor is off"),
         ("setup", "Computer name"),
         ("studio", "Save short notes"),
         ("", "Work out sums"),
@@ -46,14 +47,26 @@ priv fn smoke() needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio,
         ("y", "Apply this setup?"),
         ("y", "studio > "),
         ("monitor", "MiB available"),
+        ("monitor", "1, 5 and 15 minutes"),
+        ("ps", "  monitor\n"),
+        ("ps 1", "  init\n"),
+        ("ps all", "  kthreadd\n"),
+        ("ps ../1", "Try ps for apps"),
         ("calc (2 + 3) * 4", "\n20\n"),
+        ("calc 1 / 0", "Cannot divide by zero."),
+        ("calc 31 + 11", "\n42\n"),
         ("undo", "Switched to generation 1."),
         ("draft office calc", "Draft saved."),
         ("plan", "- notes"),
         ("apply", "office > "),
         ("apply", "No changes."),
         ("history", "* 4  office  [calc]"),
-        ("switch 3", "studio > ")
+        ("switch 3", "studio > "),
+        ("calc 8 + 1", "\n9\n"),
+        ("remove calc", "- calc"),
+        ("calc 9 + 1", "calc is off"),
+        ("undo", "Switched to generation 3."),
+        ("calc 9 + 1", "\n10\n")
     ])?
     let tmp = std.r#test.TempDir.with_prefix("linux-smoke-")?
     defer std.r#test.TempDir.close_quiet(move tmp)
@@ -73,5 +86,7 @@ priv fn smoke() needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio,
         ("switch 1", "bloody-linux > "),
         ("notes", "1. first boot")
     ])?
+    history_smoke(state)?
     std.sys.Stdio.write_out("PASS  BIOS, read-only root, live setup, apps, persistence and rollback\n")?
 }
+

@@ -55,5 +55,5 @@ priv fn launch(mode: str, bundled: bool)
         }
         vm_drive(state)?
     }
-    run(vm_exe(), args)?
+    interactive(args)?
 }
