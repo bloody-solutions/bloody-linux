@@ -1,0 +1,34 @@
+namespace bloody_linux
+
+priv fn stat_kib(lines: Vec<str>, field: str) -> Option<u64> {
+    for line in lines {
+        if line.starts_with(field) {
+            let words = std.text.split_whitespace(line)
+            if words.len() != 3 || words[0] != field || words[2] != "kB" { return .None }
+            return try std.num.parse_u64(words[1])
+        }
+    }
+    .None
+}
+
+priv fn stat_decimal(s: str) -> Option<u64> {
+    let pieces = s.split(".")
+    if pieces.len() != 2 || pieces[1].len() != 2 { return .None }
+    let _ = std.num.parse_u64(pieces[1]) ?? return .None
+    try std.num.parse_u64(pieces[0])
+}
+
+// Status widgets stay available when the optional monitor app is disabled.
+priv fn desktop_stats() -> Option<str> needs { std.sys.Fs } {
+    let mem = (std.sys.Fs.read_text("/proc/meminfo") ?? return .None).lines()
+    let total = stat_kib(mem, "MemTotal:")?
+    let available = stat_kib(mem, "MemAvailable:")?
+    if total < 1024 || available > total { return .None }
+    let clock = std.text.split_whitespace(std.sys.Fs.read_text("/proc/uptime") ?? return .None)
+    let load = std.text.split_whitespace(std.sys.Fs.read_text("/proc/loadavg") ?? return .None)
+    let kernel = std.text.split_whitespace(std.sys.Fs.read_text("/proc/sys/kernel/osrelease") ?? return .None)
+    if clock.is_empty() || load.is_empty() || kernel.len() != 1 { return .None }
+    let uptime = stat_decimal(clock[0])?
+    let _ = stat_decimal(load[0])?
+    .Some("${(total - available) / 1024} ${total / 1024} $uptime ${load[0]} ${kernel[0]}")
+}

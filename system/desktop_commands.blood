@@ -1,0 +1,28 @@
+namespace bloody_linux
+
+// The installed app binary handles both the terminal and desktop clients.
+// Only one short-lived call runs at a time. Avoid retrying a possible write.
+priv fn desktop_app(words: Vec<str>, app: str, p: Profile) -> str needs { std.sys.Fs, std.sys.Process } {
+    if !p.apps.contains(app) { return "$app is off. Type add $app to enable it." }
+    let id = app_id(app) ?? return "Missing $app."
+    let cmd = std.sys.command("/store/$id-apps")
+    cmd.args = [app.clone()]
+    let start = if words[0] == "ps" { 0u64 } else { 1u64 }
+    for i in start..words.len() { cmd.args.push(words[i].clone()) }
+    cmd.timeout_ns = 10000000000
+    let out = std.sys.Process.run_status(cmd) ?? return "Could not start $app."
+    if out.timed_out { return "$app took too long." }
+    if !out.stderr.is_empty() { return out.stderr.trim() }
+    out.stdout.trim()
+}
+
+priv fn desktop_command(words: Vec<str>, p: Profile) -> str
+    needs { std.sys.Stdio, std.sys.Fs, std.sys.Process } {
+    if application(words[0]) is .Some(app) { return desktop_app(words, app, p) }
+    match words[0] {
+        "stats" => desktop_stats() ?? "Statistics unavailable."
+        "apps" | "history" | "status" | "config" | "name" | "add" | "remove" | "undo" |
+        "switch" | "plan" | "draft" | "apply" | "ls" | "cat" | "verify" | "help" => dispatch(words, p)
+        _ => "Unknown desktop command."
+    }
+}

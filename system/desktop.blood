@@ -1,0 +1,64 @@
+namespace bloody_linux
+
+// ttyS0 is a canonical Linux console. Keep line editing, drop echo so user
+// text can never be mistaken for a protocol message. On x86-64 glibc the
+// fourth tcflag_t is c_lflag. Reserve 64 bytes for the 60-byte struct termios.
+priv fn desktop_tty() -> bool needs { Linux } {
+    let tty: [u32; 16] = [0; 16]
+    if Linux.tty_get(0, mut tty) != 0 { return false }
+    tty[3] = (tty[3] & 0xffffff87) | 2
+    Linux.tty_set(0, 0, tty) == 0
+}
+
+priv fn desktop_words(line: str) -> Vec<str> {
+    if line.len() > 2048 { return [] }
+    for c in line.chars() {
+        if c < 32 || (c >= 127 && c <= 159) { return [] }
+    }
+    std.text.split_whitespace(line)
+}
+
+priv fn desktop_reply(result: str) -> str {
+    let text = if result.len() > 131072 { "Reply exceeds 128 KiB." } else { result.clone() }
+    let out = std.bytes.Bytes.new()
+    out.push_str("@reply ")
+    for i in 0..text.len() { out.push_hex(text.byte(i).to_u64(), 2, .Lower) }
+    out.push_byte(10)
+    out.to_str() ?? "@reply 3f\n"
+}
+
+priv fn desktop() needs { Linux, std.sys.Stdio, std.sys.Fs, std.sys.Process } {
+    if !desktop_tty() { fatal("Cannot set desktop console mode."); return }
+    let p = load_profile("/state")
+    let _ = Linux.host(p.name)
+    say("\n@ready\n")
+    let buffer = std.bytes.Bytes.new()
+    let overflow = false
+    loop {
+        if (std.sys.Stdio.read_in(mut buffer) ?? 0) == 0 {
+            let _ = Linux.sleep(1)
+            continue
+        }
+        if buffer.len() > 2049 { overflow = true }
+        if buffer.view_of()[buffer.len()-1] != 10 {
+            if overflow { buffer.clear() }
+            continue
+        }
+        let words: Vec<str> = []
+        if !overflow {
+            let text = std.text.from_utf8_slice(buffer.view_of()[0..buffer.len()-1]) ?? ""
+            words = desktop_words(text)
+        }
+        buffer.clear()
+        overflow = false
+        if words.is_empty() { say(desktop_reply("Invalid desktop request.")); continue }
+        if words.len() == 1 && words[0] == "off" { power(false); return }
+        let reply = desktop_command(words, p)
+        if may_activate(words[0]) {
+            let fresh = load_profile("/state")
+            if fresh.name != p.name { let _ = Linux.host(fresh.name) }
+            p = move fresh
+        }
+        say(desktop_reply(reply))
+    }
+}

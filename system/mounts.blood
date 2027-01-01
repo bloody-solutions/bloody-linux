@@ -11,6 +11,8 @@ priv extern service Linux {
     fn sync() = "sync"
     fn reboot(command: i32) -> i32 = "reboot"
     fn sleep(seconds: u32) -> u32 = "sleep"
+    fn tty_get(fd: i32, @ptr mut attrs: [u32]) -> i32 = "tcgetattr"
+    fn tty_set(fd: i32, action: i32, @ptr attrs: [u32]) -> i32 = "tcsetattr"
 }
 
 priv fn say(s: str) needs { std.sys.Stdio } {

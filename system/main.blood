@@ -19,6 +19,7 @@ pub fn main() -> u8 {
         }
         let disk = args.contains("saved")
         boot(disk)
+        if args.contains("desktop") { desktop(); return 0 }
         // The shell is the sole writer of the active setup. Ordinary app
         // launches need neither a profile reload nor a sethostname syscall.
         let p = load_profile("/state")

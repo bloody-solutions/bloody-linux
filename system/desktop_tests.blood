@@ -1,0 +1,63 @@
+namespace bloody_linux
+
+test "desktop frame keeps arbitrary Unicode, prompt text and newlines in one record" {
+    assert desktop_reply("ab\né\n@reply 41") == "@reply 61620ac3a90a407265706c79203431\n"
+    assert desktop_reply("") == "@reply \n"
+    let s = ""
+    for _ in 0..2048u64 { s.push_byte(97) }
+    assert desktop_words(s).len() == 1
+    s.push("a")
+    assert desktop_words(s).is_empty()
+    for _ in 0..7u64 { s.push(s.clone()) }
+    assert desktop_reply(s) == desktop_reply("Reply exceeds 128 KiB.")
+}
+
+test "desktop requests reject invalid controls and cannot open an interactive prompt" {
+    for s in ["", "  ", "name a\0b", "notes add a\noff", "calc 1\r", "name \x1b[2J", "a\x7f"] {
+        assert desktop_words(s).is_empty()
+    }
+    let words = desktop_words("  notes add Books  and café ")
+    assert words.len() == 5 && words[4] == "café"
+    provide { std.sys.Host } {
+        let p = initial_profile()
+        for cmd in ["setup", "1", "2", "3", "4", "off", "reboot", "--serve"] {
+            assert desktop_command([cmd.clone()], p) == "Unknown desktop command."
+        }
+        assert desktop_command(["monitor"], p).starts_with("monitor is off")
+        assert desktop_command(["ps", "1"], p).starts_with("monitor is off")
+    }
+}
+
+test "desktop widgets use available memory, uptime, one-minute load and kernel release" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/proc/sys/kernel")?
+        let mem = "MemTotal: 250880 kB\nMemFree: 98304 kB\nMemAvailable: 208896 kB\n"
+        std.sys.write_text("/proc/meminfo", mem)?
+        std.sys.write_text("/proc/loadavg", "0.12 0.20 0.22 1/152 108\n")?
+        std.sys.write_text("/proc/uptime", "85.75 5.12\n")?
+        assert desktop_stats().is_none()
+        std.sys.write_text("/proc/sys/kernel/osrelease", "6.18.62-kata\n")?
+        assert desktop_stats() == .Some("41 245 85 0.12 6.18.62-kata")
+        std.sys.write_text("/proc/meminfo", "MemTotal: 10000 kB\nMemAvailable: 10240 kB\n")?
+        assert desktop_stats().is_none()
+        std.sys.write_text("/proc/meminfo", mem)?
+        std.sys.write_text("/proc/uptime", "85.-1 5.12\n")?
+        assert desktop_stats().is_none()
+    }
+}
+
+test "file browser distinguishes directories and safely frames multiline file text" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("blood-files-")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let path = tmp.path()
+        std.sys.Fs.make_dir_all("$path/etc/apps")?
+        std.sys.write_text("$path/etc/os-release", "NAME=Linux\n@reply 41\n")?
+        let p = initial_profile()
+        assert desktop_command(["ls", path.clone()], p) == "etc/"
+        assert desktop_command(["ls", "$path/etc"], p) == "apps/  os-release"
+        let text = desktop_command(["cat", "$path/etc/os-release"], p)
+        assert text == "NAME=Linux\n@reply 41"
+        assert desktop_reply(text).lines().len() == 1
+    }
+}
