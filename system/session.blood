@@ -1,0 +1,77 @@
+namespace bloody_linux
+
+priv fn read_command(name: str) -> Vec<str> needs { Linux, std.sys.Stdio } {
+    loop {
+        say("$name > ")
+        let input = std.bytes.Bytes.new()
+        if (std.sys.Stdio.read_in(mut input) ?? 0) > 0 {
+            return std.text.split_whitespace(input.to_str() ?? "")
+        }
+        say("Use off to shut down.\n")
+        let _ = Linux.sleep(1)
+    }
+}
+
+priv fn application(cmd: str) -> Option<str> {
+    if cmd == "ps" { return .Some("monitor") }
+    if catalogue().contains(cmd) { return .Some(cmd.clone()) }
+    .None
+}
+
+priv fn exchange(mut child: std.sys.IoChild, words: Vec<str>) -> Option<str> needs { std.sys.Clock } {
+    let start = if words[0] == "ps" { 0u64 } else { 1u64 }
+    let line = std.text.join(words.slice(start, words.len()), " ")
+    if line.len() >= 4096 || line.contains("\0") { return .Some("Enter a shorter text command.") }
+    child.write_all("$line\n") ?? return .None
+    let time = std.time.Timer.start()
+    let reply = std.bytes.Bytes.new()
+    loop {
+        let spent = time.elapsed_ns()
+        if spent >= 10000000000 || reply.len() > 1048576 { return .None }
+        let n = child.read_stdout_within(mut reply, 10000000000 - spent) ?? return .None
+        if n == 0 || reply.len() > 1048576 { return .None }
+        if reply.view_of()[reply.len()-1] == 0 {
+            return try std.text.from_utf8_slice(reply.view_of()[0..reply.len()-1])
+        }
+    }
+}
+
+// Keep a single process across consecutive calls to one enabled application.
+// Tear it down before another app, setup change, rollback or power command.
+priv fn app_session(p: Profile, first: Vec<str>) -> Vec<str>
+    needs { Linux, std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.sys.Process } {
+    let app = application(first[0]) ?? return []
+    if !p.apps.contains(app) {
+        say("$app is off. Type add $app to enable it.\n")
+        return read_command(p.name)
+    }
+    let id = app_id(app) ?? { say("Missing $app.\n"); return read_command(p.name) }
+    let cmd = std.sys.command("/store/$id-apps")
+    cmd.args = ["--serve", app.clone()]
+    let opts = std.sys.SpawnOptions.piped()
+    opts.stderr = .Inherit
+    let child = std.sys.spawn_io(cmd, opts) ?? { say("Could not start $app.\n"); return read_command(p.name) }
+    defer std.sys.IoChild.abort(move child)
+    let words = first.clone()
+    loop {
+        let text = exchange(mut child, words) ?? {
+            say("$app stopped or timed out. Check the result before retrying.\n")
+            return []
+        }
+        say("$text\n")
+        words = read_command(p.name)
+        if words.is_empty() || application(words[0]) != .Some(app.clone()) {
+            child.close_stdin()
+            let _ = child.wait_within(1000000000) ?? .None
+            return move words
+        }
+    }
+}
+
+test "ps requires the monitor and settings always return to the shell" {
+    assert application("ps") == .Some("monitor")
+    assert application("monitor") == .Some("monitor")
+    for key in ["switch", "setup", "1", "remove", "off", "--serve"] {
+        assert application(key).is_none()
+    }
+}

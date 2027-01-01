@@ -19,7 +19,8 @@ priv fn help() -> str {
         "USE THE SYSTEM",
         "  calc (2 + 3) * 4      Evaluate a calculation",
         "  notes add Buy milk    Save a line. Try notes or notes remove 1",
-        "  monitor               Show the kernel, memory and uptime",
+        "  monitor               Show the kernel, memory, uptime and load",
+        "  ps  /  ps 1  /  ps all    Inspect apps, one process or all tasks",
         "  ls DIR or cat PATH    List a folder or read a small text file",
         "  verify                Check each app against the read-only catalogue",
         "  off  /  reboot        Shut down or restart"
@@ -55,7 +56,7 @@ priv fn setup(current: Profile) -> str needs { std.sys.Stdio, std.sys.Fs } {
         let detail = match app {
             "notes" => "Save short notes"
             "calc" => "Work out sums"
-            _ => "View memory and uptime"
+            _ => "View memory, load and running processes"
         }
         let enabled = current.apps.contains(app)
         let hint = if enabled { "Y/n" } else { "y/N" }

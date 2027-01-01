@@ -1,0 +1,34 @@
+namespace bloody_linux
+
+// Avoid an extra file and rename for short histories.
+priv const TIP_THRESHOLD: u64 = 64
+
+// The manager holds the active lock and only appends numbered files. A crash
+// after publishing n+1 and before updating this hint leaves n+1 occupied.
+// Never trust this file for loading a profile or authorising replacement.
+priv fn cached_generation(base: str, g: Generation) -> Option<u64> needs { std.sys.Fs } {
+    let text = profile_text("$base/.profile-tip")?
+    let n = generation_number(text.trim())
+    if n < g.number || n < g.previous || text != "$n\n" { return .None }
+    if !(std.sys.Fs.exists("$base/$n.conf") ?? false) { return .None }
+    if n < std.u64.MAX && (std.sys.Fs.exists("$base/${n + 1}.conf") ?? true) { return .None }
+    .Some(n)
+}
+
+priv fn last_generation(base: str, g: Generation) -> u64
+    needs { std.sys.Fs } fails { std.sys.IoError } {
+    if g.number >= TIP_THRESHOLD || g.previous >= TIP_THRESHOLD {
+        if cached_generation(base, g) is .Some(n) { return n }
+    }
+    let ids = generations(base)?
+    ids[ids.len() - 1]
+}
+
+// A disposable hint needs no extra fsync. Keep the two durable formats
+// (active and N.conf) byte-compatible with pre-index images.
+priv fn cache_generation(base: str, n: u64) needs { std.sys.Fs } {
+    if n < TIP_THRESHOLD { return }
+    std.sys.Fs.write_atomic("$base/.profile-tip", "$n\n") catch {
+        std.sys.IoError { .. } => return
+    }
+}

@@ -18,7 +18,7 @@ priv fn choose_app(p: Profile) -> str needs { std.sys.Stdio, std.sys.Fs } {
         let about = match app {
             "notes" => "Save short notes"
             "calc" => "Work out sums"
-            _ => "View memory and uptime"
+            _ => "View memory, load and running processes"
         }
         say("  ${i + 1}  $label   $app    $about\n")
     }

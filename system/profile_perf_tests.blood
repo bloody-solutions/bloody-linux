@@ -1,0 +1,73 @@
+namespace bloody_linux
+
+// Both paths perform the same locked update, including the complete durable
+// write and activation. Only number allocation and tip maintenance differ.
+priv fn timed_edit(base: str, indexed: bool, name: str) -> (u64, u64)
+    needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, ConfigError } {
+    let lock = std.sys.Fs.lock_path("$base/active")?
+    defer lock.release()
+    let g = active_generation(base)
+    let p = requested_profile(base, ["name", name.clone()], g.profile)?
+    if profile_changes(g.profile, p).is_empty() { return (0, 0) }
+    let timer = std.time.Timer.start()
+    let last = if indexed {
+        last_generation(base, g)?
+    } else {
+        let ids = generations(base)?
+        ids[ids.len() - 1]
+    }
+    let n = last + 1
+    let lookup = timer.elapsed_ns()
+    publish_profile(base, n, p)?
+    activate(base, n, g.number)?
+    if indexed { cache_generation(base, n) }
+    (n, lookup)
+}
+
+@timeout(ms: 60000)
+test "profile edit performance" {
+    provide { std.sys.Host } {
+        std.sys.Stdio.write_out("start,method,lookup_median_ns,edit_median_ns,edit_min_ns,edit_max_ns\n")?
+        let sizes: Vec<u64> = [8, 128, 448]
+        for size in sizes {
+            let tmp = std.r#test.TempDir.with_prefix("blood-profile-")?
+            defer std.r#test.TempDir.close_quiet(move tmp)
+            let paths: Vec<str> = [tmp.join("old")?, tmp.join("new")?]
+            let record = profile_config(initial_profile())
+            for base in paths {
+                std.sys.Fs.make_dir_all(base)?
+                for n in 2..size + 1 {
+                    std.sys.Fs.write_atomic("$base/$n.conf", record)?
+                }
+                activate(base, size, size - 1)?
+            }
+            let times: Vec<Vec<u64>> = [[], []]
+            let lookups: Vec<Vec<u64>> = [[], []]
+            for i in 0..32u64 {
+                let name = "lab-$i"
+                for turn in 0..2u64 {
+                    let j = (i + turn) % 2
+                    let timer = std.time.Timer.start()
+                    let (number, lookup) = timed_edit(paths[j], j == 1, name)?
+                    let elapsed = timer.elapsed_ns()
+                    assert number == size + i + 1
+                    let g = active_generation(paths[j])
+                    assert g.number == number && g.previous == number - 1
+                    assert g.profile.name == name
+                    if i > 0 {
+                        times[j].push(elapsed)
+                        lookups[j].push(lookup)
+                    }
+                }
+            }
+            assert manage(paths[0], ["history"]) == manage(paths[1], ["history"])
+            for j in 0..2u64 {
+                times[j].sort()
+                lookups[j].sort()
+                let label = if j == 0 { "scan" } else { "tip" }
+                let med = "${lookups[j][15]},${times[j][15]}"
+                std.sys.Stdio.write_out("$size,$label,$med,${times[j][0]},${times[j][30]}\n")?
+            }
+        }
+    }
+}

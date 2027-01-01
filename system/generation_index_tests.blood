@@ -1,0 +1,50 @@
+namespace bloody_linux
+
+test "restore sparse legacy profiles and recover a stale or damaged tip" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/state")?
+        let tip = "/state/.profile-tip"
+        let old = profile_config(initial_profile())
+        std.sys.write_text("/state/62.conf", old)?
+        assert manage("/state", ["name", "lab"]).starts_with("Generation 63\n")
+        assert !std.sys.Fs.exists(tip)?
+        assert manage("/state", ["name", "a"]).starts_with("Generation 64\n")
+        assert std.sys.Fs.read_text(tip)? == "64\n"
+        assert manage("/state", ["undo"]) == "Switched to generation 63."
+        std.sys.write_text(tip, "62\n")?
+        assert manage("/state", ["name", "b"]).starts_with("Generation 65\n")
+        std.sys.write_text(tip, "18446744073709551615\n")?
+        assert manage("/state", ["name", "c"]).starts_with("Generation 66\n")
+        std.sys.write_text(tip, "12x")?
+        assert manage("/state", ["name", "d"]).starts_with("Generation 67\n")
+        assert std.sys.Fs.read_text("/state/62.conf")? == old
+        assert std.sys.Fs.read_text("/state/active")? == "67 66\n"
+    }
+}
+
+test "a crash between publish and activation preserves the orphan" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/state")?
+        std.sys.write_text("/state/63.conf", profile_config(initial_profile()))?
+        assert manage("/state", ["name", "lab"]).starts_with("Generation 64\n")
+        publish_profile("/state", 65, initial_profile())?
+        assert manage("/state", ["name", "next"]).starts_with("Generation 66\n")
+        assert manage("/state", ["switch", "65"]) == "Switched to generation 65."
+        assert load_profile("/state").name == "bloody-linux"
+        assert manage("/state", ["switch", "1"]) == "Switched to generation 1."
+        assert manage("/state", ["name", "back"]).starts_with("Generation 67\n")
+    }
+}
+
+test "non-writable tip is optional and a full ID space never wraps" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/state/.profile-tip")?
+        std.sys.write_text("/state/63.conf", "bad")?
+        assert manage("/state", ["name", "lab"]).starts_with("Generation 64\n")
+        assert manage("/state", ["name", "next"]).starts_with("Generation 65\n")
+        std.sys.write_text("/state/18446744073709551615.conf", "bad")?
+        assert manage("/state", ["name", "other"]) == "No generation numbers left."
+        assert load_profile("/state").name == "next"
+        assert !std.sys.Fs.exists("/state/0.conf")?
+    }
+}

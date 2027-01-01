@@ -19,24 +19,43 @@ pub fn main() -> u8 {
         }
         let disk = args.contains("saved")
         boot(disk)
+        // The shell is the sole writer of the active setup. Ordinary app
+        // launches need neither a profile reload nor a sethostname syscall.
+        let p = load_profile("/state")
+        let _ = Linux.host(p.name)
         while true {
-            let p = load_profile("/state")
-            let _ = Linux.host(p.name)
-            say("${p.name} > ")
-            let input = std.bytes.Bytes.new()
-            if (std.sys.Stdio.read_in(mut input) ?? 0) == 0 {
-                say("Use off to shut down.\n")
-                let _ = Linux.sleep(1)
-                continue
+            let words = read_command(p.name)
+            while !words.is_empty() && application(words[0]).is_some() {
+                words = app_session(p, words)
             }
-            let line = input.to_str() ?? ""
-            let words = std.text.split_whitespace(line)
             if words.is_empty() { say("${menu()}\n"); continue }
             if words.len() == 1 && (words[0] == "0" || words[0] == "off" || words[0] == "reboot") {
                 power(words[0] == "reboot")
             }
             say("${dispatch(words, p)}\n")
+            if may_activate(words[0]) {
+                let fresh = load_profile("/state")
+                if fresh.name != p.name { let _ = Linux.host(fresh.name) }
+                p = move fresh
+            }
         }
         0
     }
+}
+
+priv fn may_activate(cmd: str) -> bool {
+    match cmd {
+        "1" | "2" | "3" | "4" | "setup" | "name" | "add" | "remove" | "switch" | "apply" | "undo" => true
+        _ => false
+    }
+}
+
+test "all activation paths refresh the session, queries and apps reuse it" {
+    for cmd in ["add", "remove", "name", "undo", "apply", "switch", "setup", "1", "2", "3", "4"] {
+        assert may_activate(cmd)
+    }
+    for cmd in ["help", "menu", "ls", "cat", "plan", "draft", "history", "ps", "status"] {
+        assert !may_activate(cmd)
+    }
+    for app in catalogue() { assert !may_activate(app) }
 }

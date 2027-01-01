@@ -9,32 +9,20 @@ priv fn app_id(app: str) -> Option<str> needs { std.sys.Fs } {
 
 priv fn verify() -> str needs { std.sys.Fs } {
     let checked: Vec<str> = []
+    let id = app_id("calc") ?? return "Missing application bundle."
+    let data = std.sys.Fs.read_regular_bounded("/store/$id-apps", 16 * 1024 * 1024) ??
+        return "Cannot read application bundle."
+    if std.enc.hex_32(std.crypto.sha256(data.view_of())) != id { return "Damaged application bundle." }
     for app in catalogue() {
-        let id = app_id(app) ?? return "Cannot find $app in the catalogue."
-        let data = std.sys.Fs.read_regular_bounded("/store/$id-$app", 16 * 1024 * 1024) ??
-            return "Cannot read $app."
-        if std.enc.hex_32(std.crypto.sha256(data.view_of())) != id { return "Mismatch in $app." }
+        let entry = app_id(app) ?? return "Cannot find $app in the catalogue."
+        if entry != id { return "Mismatch in $app." }
         checked.push("ok  $app  ${id[0..12]}")
     }
     std.text.join(checked, "\n")
 }
 
-priv fn launch(words: Vec<str>, p: Profile) -> str needs { std.sys.Fs, std.sys.Process } {
-    let app = words[0]
-    if !p.apps.contains(app) { return "$app is off. Type add $app to enable it." }
-    let id = app_id(app) ?? return "Cannot find $app in the catalogue."
-    let cmd = std.sys.command("/store/$id-$app")
-    cmd.args = words.slice(1, words.len())
-    cmd.timeout_ns = 10000000000
-    let out = std.sys.Process.run_status(cmd) ?? return "Could not start $app."
-    if out.timed_out { return "$app took too long." }
-    if !out.stderr.is_empty() { return out.stderr.trim() }
-    out.stdout.trim()
-}
-
-priv fn dispatch(words: Vec<str>, p: Profile) -> str needs { std.sys.Stdio, std.sys.Fs, std.sys.Process } {
+priv fn dispatch(words: Vec<str>, p: Profile) -> str needs { std.sys.Stdio, std.sys.Fs } {
     let cmd = words[0]
-    if catalogue().contains(cmd) { return launch(words, p) }
     match cmd {
         "menu" => menu()
         "2" => choose_app(p)

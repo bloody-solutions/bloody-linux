@@ -40,12 +40,12 @@ priv fn profile_command(base: str, words: Vec<str>) -> str
     if changes.is_empty() { return "No changes." }
     if cmd == "plan" { return changes }
     if g.damaged { return "State damaged. Run history, then switch to a working generation." }
-    let ids = generations(base)?
-    let last = ids[ids.len() - 1]
+    let last = last_generation(base, g)?
     if last == std.u64.MAX { return "No generation numbers left." }
     let n = last + 1
     publish_profile(base, n, next)?
     activate(base, n, g.number)?
+    cache_generation(base, n)
     "Generation $n\n$changes"
 }
 
