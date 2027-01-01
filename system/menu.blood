@@ -1,0 +1,40 @@
+namespace bloody_linux
+
+priv fn menu() -> str {
+    std.text.join([
+        "  1  Set up my system     2  Manage apps         3  Undo last change",
+        "  4  Restore a setup      5  Help and examples   0  Power off",
+        "",
+        "  Choose a number or enter a command. Press Enter to see this menu."
+    ], "\n")
+}
+
+priv fn choose_app(p: Profile) -> str needs { std.sys.Stdio, std.sys.Fs } {
+    let list = catalogue()
+    say("\n  Choose an app to turn on or off. Saved files stay put.\n\n")
+    for i in 0..list.len() {
+        let app = list[i]
+        let label = if p.apps.contains(app) { "on " } else { "off" }
+        let about = match app {
+            "notes" => "Save short notes"
+            "calc" => "Work out sums"
+            _ => "View memory and uptime"
+        }
+        say("  ${i + 1}  $label   $app    $about\n")
+    }
+    let input = prompt("\n  App number or Enter to cancel > ") ?? return "Cancelled."
+    if input.is_empty() { return "Nothing changed." }
+    let n = std.num.parse_u64(input) ?? 0
+    if n == 0 || n > list.len() { return "No such app. Nothing changed." }
+    let app = list[n - 1]
+    let action = if p.apps.contains(app) { "remove" } else { "add" }
+    manage("/state", [action, app.clone()])
+}
+
+priv fn restore() -> str needs { std.sys.Stdio, std.sys.Fs } {
+    say("\n  * is your current setup. Restoring keeps your notes.\n\n")
+    say("${manage("/state", ["history"])}\n\n")
+    let choice = prompt("  Setup number or Enter to cancel > ") ?? return "Cancelled."
+    if choice.is_empty() { return "Nothing changed." }
+    manage("/state", ["switch", choice.clone()])
+}

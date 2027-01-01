@@ -1,0 +1,7 @@
+Package {
+    name: "bloody_linux"
+    entry: "bloody_linux.main"
+    ffi: Ffi {
+        symbols: ["getpid", "mount", "reboot", "sync", "sleep", "chdir", "chroot", "umount2", "sethostname"]
+    }
+}

@@ -1,0 +1,141 @@
+namespace bloody_linux
+
+test "profile config canonicalises order and allows a bare shell" {
+    let p = parse_profile("# test\napps = monitor, notes\nname = lab-9\n")?
+    assert profile_config(p) == "name = lab-9\napps = notes, monitor\n"
+    assert parse_profile("name=x\napps=\n")?.apps.is_empty()
+    assert parse_profile(profile_config(initial_profile()))?.name == "bloody-linux"
+}
+
+test "profile config rejects ambiguity and invalid values" {
+    let bad: Vec<str> = [
+        "", "name=x", "apps=", "name=x\napps=calc\napps=notes",
+        "name=bloody-linux\napps=monitor,monitor", "name=x\napps=notes,",
+        "name=x\napps=,calc", "name=x\napps=calc,,monitor", "name=x\napps=unknown",
+        "name=bad name\napps=", "name=-bad\napps=", "name=bad-\napps=",
+        "name=bad/name\napps=", "name=é\napps=", "name=Test\napps=",
+        "name=x\napps=calc\nother=bad", "name=x\napps=calc\nname=y", "name==x\napps=",
+    ]
+    for text in bad {
+        let v = try parse_profile(text)
+        assert v.is_err()
+    }
+    assert profile_name_ok("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+    assert !profile_name_ok("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+}
+
+test "profile starts without writing to disk" {
+    provide { std.sys.MemFs } {
+        assert manage("/state", ["config"]) == "name = bloody-linux\napps = notes, calc\n"
+        assert manage("/state", ["history"]) == "* 1  bloody-linux  [notes, calc]"
+        assert manage("/state", ["status"]).starts_with("Generation 1")
+        assert manage("/state", ["apps"]).contains("off  monitor")
+        assert !std.sys.Fs.exists("/state")?
+        assert manage("/state", ["undo"]) == "No previous generation."
+    }
+}
+
+test "profile edits preserve history across undo and branching" {
+    provide { std.sys.MemFs } {
+        assert manage("/state", ["add", "monitor"]) == "Generation 2\n+ monitor"
+        let old = std.sys.Fs.read_text("/state/2.conf")?
+        assert manage("/state", ["add", "monitor"]) == "No changes."
+        assert manage("/state", ["remove", "calc"]) == "Generation 3\n- calc"
+        assert !load_profile("/state").apps.contains("calc")
+        assert manage("/state", ["undo"]) == "Switched to generation 2."
+        assert load_profile("/state").apps.contains("calc")
+        assert manage("/state", ["name", "lab"]).starts_with("Generation 4")
+        assert load_profile("/state").name == "lab"
+        assert manage("/state", ["history"]).contains("- 2  bloody-linux  [notes, calc, monitor]")
+        assert manage("/state", ["switch", "3"]) == "Switched to generation 3."
+        assert manage("/state", ["undo"]) == "Switched to generation 4."
+        assert std.sys.Fs.read_text("/state/2.conf")? == old
+    }
+}
+
+test "profile plan previews the exact changes and apply is idempotent" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/state")?
+        assert manage("/state", ["plan"]).contains("wanted.conf")
+        std.sys.write_text("/state/wanted.conf", "apps = monitor, calc\nname = desk-2\n")?
+        let changes = manage("/state", ["plan"])
+        assert changes == "name  bloody-linux -> desk-2\n- notes\n+ monitor"
+        assert !std.sys.Fs.exists("/state/active")?
+        assert manage("/state", ["apply"]) == "Generation 2\n$changes"
+        assert manage("/state", ["config"]) == "name = desk-2\napps = calc, monitor\n"
+        assert manage("/state", ["apply"]) == "No changes."
+        std.sys.write_text("/state/wanted.conf", "name=dev\napps=bad")?
+        assert manage("/state", ["apply"]).contains("Choose")
+        assert std.sys.Fs.read_text("/state/active")? == "2 1\n"
+        assert !std.sys.Fs.exists("/state/3.conf")?
+    }
+}
+
+test "profile commands reject wrong arity, bad names and arbitrary paths" {
+    provide { std.sys.MemFs } {
+        assert manage("/state", []).contains("status")
+        assert manage("/state", ["status", "junk"]).starts_with("Usage")
+        assert manage("/state", ["name"]).starts_with("Usage")
+        assert manage("/state", ["name", "No"]).starts_with("Use")
+        assert manage("/state", ["remove", "../x"]).contains("Choose")
+        let invalid: Vec<str> = ["01", "0", "-1", "3", "18446744073709551616", "../active"]
+        for n in invalid {
+            assert manage("/state", ["switch", n.clone()]).contains("missing")
+        }
+        assert !std.sys.Fs.exists("/state/active")?
+    }
+}
+
+test "corrupt generation falls back to the previous one until explicitly repaired" {
+    provide { std.sys.MemFs } {
+        let _ = manage("/state", ["name", "local"])
+        let _ = manage("/state", ["remove", "notes"])
+        std.sys.write_text("/state/3.conf", "name = bad\napps = ")?
+        assert load_profile("/state").name == "local"
+        assert manage("/state", ["status"]).contains("damaged")
+        assert manage("/state", ["history"]).contains("3  unreadable")
+        assert manage("/state", ["add", "monitor"]).contains("damaged")
+        assert manage("/state", ["switch", "3"]).contains("damaged")
+        assert std.sys.Fs.read_text("/state/active")? == "3 2\n"
+        assert manage("/state", ["switch", "2"]) == "Switched to generation 2."
+        assert manage("/state", ["name", "fixed"]).starts_with("Generation 4")
+        assert std.sys.Fs.read_text("/state/3.conf")? == "name = bad\napps = "
+    }
+}
+
+test "invalid pointer or unavailable generations fall back to the image" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/state")?
+        let invalid: Vec<str> = ["1 1\n", "1 -1\n", "2 0", "7 8\n", "", "1 0\njunk"]
+        for text in invalid {
+            std.sys.write_text("/state/active", text)?
+            assert load_profile("/state").name == "bloody-linux"
+            assert manage("/state", ["status"]).contains("damaged")
+        }
+        assert manage("/state", ["switch", "1"]) == "Switched to generation 1."
+        assert !manage("/state", ["status"]).contains("damaged")
+    }
+}
+
+test "profile publication refuses to replace a numbered record" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/state")?
+        std.sys.write_text("/state/2.conf", "already here")?
+        let result = try publish_profile("/state", 2, initial_profile())
+        assert result.is_err()
+        assert std.sys.Fs.read_text("/state/2.conf")? == "already here"
+        assert std.sys.Fs.list("/state")?.len() == 1
+        assert !std.sys.Fs.exists("/state/active")?
+    }
+}
+
+test "profile edits reject unreadable requests and leave the active state untouched" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/state")?
+        std.sys.Fs.write("/state/wanted.conf", [255u8])?
+        assert manage("/state", ["apply"]).contains("UTF-8")
+        std.sys.Fs.write("/state/wanted.conf", Vec.filled<u8>(4097, 32))?
+        assert manage("/state", ["apply"]).contains("4096")
+        assert !std.sys.Fs.exists("/state/active")?
+    }
+}

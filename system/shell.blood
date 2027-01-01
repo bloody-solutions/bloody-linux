@@ -1,0 +1,154 @@
+namespace bloody_linux
+
+priv fn help() -> str {
+    std.text.join([
+        "START HERE",
+        "  setup                 Choose a name and apps, then preview and confirm",
+        "  status  /  apps       See your current setup or available apps",
+        "  add monitor           Turn on an app immediately. Try monitor next",
+        "  remove monitor        Turn it off. Your files stay put",
+        "  name studio           Rename this machine",
+        "",
+        "CHANGE YOUR MIND",
+        "  history               See saved setups. * is current, - is previous",
+        "  undo  /  switch 1     Go back one step or choose a saved setup",
+        "  config                Show the active configuration",
+        "  draft studio calc notes   Stage a name and a complete app list",
+        "  plan  /  apply        Preview or activate the staged setup",
+        "",
+        "USE THE SYSTEM",
+        "  calc (2 + 3) * 4      Evaluate a calculation",
+        "  notes add Buy milk    Save a line. Try notes or notes remove 1",
+        "  monitor               Show the kernel, memory and uptime",
+        "  ls DIR or cat PATH    List a folder or read a small text file",
+        "  verify                Check each app against the read-only catalogue",
+        "  off  /  reboot        Shut down or restart"
+    ], "\n")
+}
+
+priv fn prompt(label: str) -> Option<str> needs { std.sys.Stdio } {
+    say(label)
+    let input = std.bytes.Bytes.new()
+    if (std.sys.Stdio.read_in(mut input) ?? 0) == 0 { return .None }
+    let text = input.to_str() ?? return .None
+    .Some(text.trim())
+}
+
+priv fn draft(name: str, apps: Vec<str>) -> str needs { std.sys.Fs } {
+    if !profile_name_ok(name) { return "Use a short lowercase name such as studio." }
+    let list = profile_apps(apps) catch { ConfigError { message } => return message }
+    let p = Profile { name: name.clone(), apps: list }
+    std.sys.Fs.write_durable("/state/wanted.conf", profile_config(p), .Stable) ??
+        return "Could not save your draft. Your current setup is unchanged."
+    let changes = manage("/state", ["plan"])
+    "Draft saved.\n$changes\nUse apply when ready."
+}
+
+priv fn setup(current: Profile) -> str needs { std.sys.Stdio, std.sys.Fs } {
+    say("\n  Set up Bloody Linux     Enter keeps the current value. Type cancel to stop.\n")
+    let name = prompt("  Computer name [${current.name}] > ") ?? return "Cancelled."
+    if name == "cancel" { return "Cancelled." }
+    let target = if name.is_empty() { current.name.clone() } else { name.clone() }
+    if !profile_name_ok(target) { return "Try setup again with a lowercase name, such as studio." }
+    let apps: Vec<str> = []
+    for app in catalogue() {
+        let detail = match app {
+            "notes" => "Save short notes"
+            "calc" => "Work out sums"
+            _ => "View memory and uptime"
+        }
+        let enabled = current.apps.contains(app)
+        let hint = if enabled { "Y/n" } else { "y/N" }
+        while true {
+            let a = prompt("  $detail [$hint] > ") ?? return "Cancelled."
+            if a == "cancel" { return "Cancelled." }
+            if a.is_empty() {
+                if enabled { apps.push(app.clone()) }
+                break
+            }
+            if a == "yes" || a == "y" || a == "Y" { apps.push(app.clone()); break }
+            if a == "no" || a == "n" || a == "N" { break }
+            say("  Type y, n or cancel.\n")
+        }
+    }
+    let next = Profile { name: target, apps }
+    let changes = profile_changes(current, next)
+    if changes.is_empty() { return "Already set up this way." }
+    say("\n$changes\n")
+    let answer = prompt("  Apply this setup? [y/N] > ") ?? return "Cancelled."
+    if answer != "y" && answer != "yes" && answer != "Y" { return "Nothing changed." }
+    std.sys.Fs.write_durable("/state/wanted.conf", profile_config(next), .Stable) ??
+        return "Could not write your setup."
+    manage("/state", ["apply"])
+}
+
+priv fn app_id(app: str) -> Option<str> needs { std.sys.Fs } {
+    if !catalogue().contains(app) { return .None }
+    let id = (std.sys.Fs.read_text("/etc/apps/$app") ?? "").trim()
+    if id.len() != 64 || !std.enc.is_lower_hex(id) { return .None }
+    .Some(move id)
+}
+
+priv fn verify() -> str needs { std.sys.Fs } {
+    let checked: Vec<str> = []
+    for app in catalogue() {
+        let id = app_id(app) ?? return "Cannot find $app in the catalogue."
+        let data = std.sys.Fs.read_regular_bounded("/store/$id-$app", 16 * 1024 * 1024) ??
+            return "Cannot read $app."
+        if std.enc.hex_32(std.crypto.sha256(data.view_of())) != id { return "Mismatch in $app." }
+        checked.push("ok  $app  ${id[0..12]}")
+    }
+    std.text.join(checked, "\n")
+}
+
+priv fn launch(words: Vec<str>, p: Profile) -> str needs { std.sys.Fs, std.sys.Process } {
+    let app = words[0]
+    if !p.apps.contains(app) { return "$app is off. Type add $app to enable it." }
+    let id = app_id(app) ?? return "Cannot find $app in the catalogue."
+    let cmd = std.sys.command("/store/$id-$app")
+    cmd.args = words.slice(1, words.len())
+    cmd.timeout_ns = 10000000000
+    let out = std.sys.Process.run_status(cmd) ?? return "Could not start $app."
+    if out.timed_out { return "$app took too long." }
+    if !out.stderr.is_empty() { return out.stderr.trim() }
+    out.stdout.trim()
+}
+
+priv fn dispatch(words: Vec<str>, p: Profile) -> str needs { std.sys.Stdio, std.sys.Fs, std.sys.Process } {
+    let cmd = words[0]
+    if catalogue().contains(cmd) { return launch(words, p) }
+    match cmd {
+        "menu" => menu()
+        "2" => choose_app(p)
+        "3" => manage("/state", ["undo"])
+        "4" => restore()
+        "5" | "help" | "?" => help()
+        "1" | "setup" => setup(p)
+        "verify" => verify()
+        "draft" => {
+            if words.len() < 2 { return "Try draft studio notes calc" }
+            draft(words[1], words.slice(2, words.len()))
+        }
+        "ls" => {
+            if words.len() > 2 { return "Try ls /etc" }
+            let path = if words.len() == 2 { words[1].clone() } else { "/" }
+            let entries = std.sys.Fs.list(path) ?? return "Cannot list $path."
+            let names: Vec<str> = []
+            for item in entries {
+                names.push(if item.kind == .Dir { "${item.name}/" } else { item.name.clone() })
+            }
+            names.sort()
+            std.text.join(names, "  ")
+        }
+        "cat" => {
+            if words.len() != 2 { return "Try cat /etc/os-release" }
+            let b = std.sys.Fs.read_regular_bounded(words[1], 16384) ??
+                return "Choose a readable text file up to 16 KiB."
+            let text = b.to_str() ?? return "That file contains binary data."
+            text.trim()
+        }
+        "status" | "apps" | "history" | "undo" | "plan" | "apply" | "config" |
+            "add" | "remove" | "switch" | "name" => manage("/state", words)
+        _ => "I don't know '$cmd'. Type help for examples."
+    }
+}
