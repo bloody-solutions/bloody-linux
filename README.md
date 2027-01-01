@@ -2,20 +2,22 @@
 
 Bloody Linux boots to a numbered menu. Change a few settings, see the difference, then decide whether to keep it. Each change saves a setup you can restore. Notes stay separate.
 
+All project source code is Blood, including PID 1, apps, the [BIOS loader generator](host/bios.blood), [image builder](host/build_image.blood), launcher and tests. The distribution uses the upstream Linux kernel and links its userspace against the system C library.
+
 ## First boot
 
 Build on x86-64 Linux. Install [Blood 0.0.30](https://github.com/anomalyco/blood/releases/tag/v0.0.30), [QEMU](https://www.qemu.org/download/) and the [build dependencies](BUILD.md). From the repository root, run
 
 ```sh
-sh start.sh
+make run
 ```
 
-The first run compiles the Blood programs, downloads a checksum-pinned Linux 6.18.62 source archive and builds the kernel. To use your own compatible kernel instead, run `KERNEL=/path/to/bzImage sh start.sh`.
+The first run compiles the Blood programs, downloads a checksum-pinned Linux 6.18.62 source archive and builds the kernel. To use your own compatible kernel instead, run `KERNEL=/path/to/bzImage make run`.
 
 | Start | What happens |
 | --- | --- |
-| `sh start.sh` | Saves your setups and notes in a new 8 MiB file named `bloody-linux-data.img`. Reuses it next time. |
-| `sh start.sh live` | Builds and boots the BIOS disk. Changes disappear at shutdown. |
+| `make run` | Saves your setups and notes in a new 8 MiB file named `bloody-linux-data.img`. Reuses it next time. |
+| `make live` | Builds and boots the BIOS disk. Changes disappear at shutdown. |
 
 Choose **1** to set up a computer name and pick apps. Enter accepts the current choice. Review the proposed changes before typing **y**. Press Enter at the main prompt to see the menu again.
 

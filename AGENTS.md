@@ -4,6 +4,6 @@
 ## Build and test
 
 - Use Blood 0.0.30 and Clang 19 on x86-64 Linux. See [BUILD.md](BUILD.md).
-- Run `make check` for native tests, type checking and lint.
+- Run `make check` for native tests, type checking, lint and initramfs verification.
 - Run `make` to build the initramfs or `make disk` to build the bootable image.
 - Run `make smoke` for archive and QEMU checks. Set `KERNEL` to reuse a compatible kernel.

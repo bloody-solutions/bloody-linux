@@ -1,57 +1,44 @@
 # Building Bloody Linux
 
-Use x86-64 Linux and a checkout path without spaces. Run commands at the repository root as an ordinary user.
+Run commands from the checkout root on x86-64 Linux. Install [Blood 0.0.30](https://github.com/anomalyco/blood/releases/tag/v0.0.30) with its standard library, Clang 19, GCC with static glibc and libm, GNU Make and binutils. For booting, install QEMU with x86 system emulation. If Clang is versioned, set both `CLANG` and `BLOOD_CC` to its absolute path. Set `QEMU` to select another emulator executable.
 
-## Dependencies
+## Build with a local kernel
 
-- Install [Blood 0.0.30](https://github.com/anomalyco/blood/releases/tag/v0.0.30) with its standard library, Clang 19, GCC with static glibc and libm, GNU make, GNU binutils, coreutils and gzip.
-- The default kernel build needs curl, tar, xz, bash, bc, flex, bison, Perl, Python 3, libelf and OpenSSL development headers.
-- For tests and booting, install Python 3 and QEMU with x86 system emulation.
-
-If Clang is installed as `clang-19`, set both `CLANG` and `BLOOD_CC` to its absolute path. Set `QEMU` to choose another QEMU binary.
-
-## Build and run
-
-```sh
-make check
-make disk
-make smoke
-make live
-```
-
-- `make check` runs the Blood tests natively, followed by type checking and lint. The filesystem tests need the native engine.
-- `make` builds four static guest executables and a host packer, then creates `build/bloody-linux.cpio.gz`. The packer checks ELF headers, app digests and archive paths.
-- `make disk` builds the kernel if needed, then combines it with the initramfs and BIOS loader in `build/bloody-linux.img`.
-- `make smoke` checks the archive with an independent reader, then boots a live guest and two saved sessions using a temporary disk. It tests cancellation, configuration changes, app activation, rollback and note persistence.
-- `make live` boots the BIOS disk. `make run` boots the kernel directly and saves changes in `bloody-linux-data.img`.
-- `make clean` removes the entire build directory, including downloaded kernel sources. It keeps your saved session.
-
-On Windows, copy the Linux-built `bloody-linux.img` to `build/` and run `start.cmd` with QEMU on PATH for a live session.
-
-## Kernel choices
-
-`make kernel` builds Linux 6.18.62 in `build/bzImage`. The build verifies the kernel.org archive with SHA-256, applies [the configuration fragment](tools/kernel.config) to tinyconfig and checks the resulting options. Set `JOBS` to choose the number of kernel build workers. The default is four. For an offline build, put the original tarball in `build/linux-6.18.62.tar.xz` first.
-
-To skip the kernel build, use a compatible x86-64 bzImage in a path without spaces. The kernel needs built-in support for a gzip initramfs, the 8250 serial console, devtmpfs, procfs, sysfs, tmpfs, virtio PCI block devices and ext4.
+Use a compatible x86-64 bzImage in a regular file. It needs built-in support for a gzip initramfs, the 8250 console, devtmpfs, procfs, sysfs, tmpfs, virtio PCI block devices and ext4.
 
 ```sh
 export KERNEL=/path/to/bzImage
-make disk smoke
-sh start.sh live
+make check
+make disk
+make smoke
+make run
 ```
 
-The guest and both boot paths were tested on Linux 6.18.62 with QEMU software emulation using a supplied kernel. The source kernel recipe was syntax-checked only. The Windows launcher is untested.
+- `make` builds four static guest executables and a host packer. The [Blood build tool](host/build_image.blood) creates the app catalogue and compresses the initramfs into `build/bloody-linux.cpio.gz`.
+- `make check` runs the guest and host tests, type checks, lint and an independent [archive check](host/archive.blood). These checks work without a Linux kernel image or QEMU.
+- `make disk` builds the kernel when needed and writes `build/bloody-linux.img`. The [BIOS encoder](host/encoder.blood) resolves labels for the [loader](host/bios.blood). The [disk builder](host/disk.blood) checks setup headers and pads each transfer independently.
+- `make smoke` boots the BIOS disk, a direct live guest and two saved sessions on a temporary disk. It checks read-only mounts, setup, app activation, rollback and note persistence.
+- `make run` saves changes in `bloody-linux-data.img`. Use `make live` for a disposable BIOS boot or `make direct` for a temporary direct kernel boot.
+- `make benchmark` compares the new disk initialiser to GNU gzip. See [measurements](BENCHMARKS.md).
+- `make clean` removes the build directory, including downloaded sources. It keeps the saved session.
 
-## Build tools
+## Build the upstream kernel
 
-The default build uses Clang to compile Blood's LLVM output. For a host with libLLVM 19, the optional driver below compiles the IR directly.
+Without a `KERNEL` override, `make disk` runs the [Blood kernel builder](host/build_kernel.blood) if needed. Install curl, tar, xz, bash, bc, flex, bison, Perl, Python 3, libelf and OpenSSL development headers for the upstream kernel build. Use a checkout path without spaces.
 
 ```sh
-mkdir -p build
-cc -O2 tools/llvm19.c -lLLVM-19 -o build/llvm19
-LLVM_OBJECT="$PWD/build/llvm19" make disk
+JOBS=4 make kernel
+make live
 ```
 
-The static glibc link can warn about dynamic loading in the Blood runtime. The guest contains no shared libraries. Check dependencies before adding apps that use dynamic loading.
+The builder verifies the Linux 6.18.62 archive against a pinned SHA-256 value, applies [kernel.config](kernel.config) over tinyconfig, checks each selection and runs Kbuild. To start offline, provide the original archive at `build/linux-6.18.62.tar.xz`. The resulting kernel goes into `build/bzImage`.
 
-To generate a new blank state template, run `tools/blank.py` with Python 3.10+ from an empty temporary directory. It creates `empty.img` exclusively. Compress the file with `gzip -n -9` and copy it to `boot/empty.img.gz`. Existing saved sessions never use the template again.
+The tests used a precompiled Linux 6.18.62 kernel with QEMU 10.0.2. The source download and full Kbuild run remain unverified. Static linking may warn about optional dynamic loading paths in the Blood runtime. The guest ships no shared libraries.
+
+## Run a built disk elsewhere
+
+Copy the built image to another QEMU machine, including Windows. Run the following in the directory containing the image for a live session.
+
+```text
+qemu-system-x86_64 -machine pc -cpu max -m 256M -display none -nic none -monitor none -serial stdio -boot c -drive file=bloody-linux.img,if=ide,format=raw,snapshot=on
+```
