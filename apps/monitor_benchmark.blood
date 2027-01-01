@@ -1,0 +1,50 @@
+namespace apps.monitor
+
+// The caller remains alive and has the same PID and name for both tools.
+// Run this on a Linux host with procps-ng and MONITOR_BENCH set to apps.main.
+priv fn matching_row(report: str, pid: str) -> Option<str> {
+    let lines = report.trim().lines()
+    if lines.len() != 2 { return .None }
+    let parts = std.text.split_whitespace(lines[1])
+    if parts.len() < 5 || parts[0] != pid { return .None }
+    let _ = std.num.parse_u64(parts[3]) ?? return .None
+    .Some(std.text.join(parts.slice(4, parts.len()), " "))
+}
+
+@timeout(ms: 60000)
+test "process lookup performance" {
+    assert matching_row("header\n10 S 00:01 123 a b", "10") is .Some("a b")
+    assert matching_row("header\n11 S 00:01 123 a b", "10").is_none()
+    provide { std.sys.Host } {
+        if std.sys.Env.var("MONITOR_BENCH") is .Some(app) {
+            let pid = "${std.sys.Process.pid()}"
+            let local = std.sys.command(app)
+            local.args = ["monitor", "ps", pid.clone()]
+            let other = std.sys.command("ps")
+            other.args = ["-p", pid.clone(), "-o", "pid,state,time,rss,comm"]
+            let tools: Vec<std.sys.Command> = [local, other]
+            let times: Vec<Vec<u64>> = [[], []]
+            for i in 0..52u64 {
+                let names: Vec<str> = []
+                for turn in 0..2u64 {
+                    let j = (i + turn) % 2
+                    let timer = std.time.Timer.start()
+                    let out = std.sys.Process.run_status(tools[j])?
+                    let elapsed = timer.elapsed_ns()
+                    assert out.status == (std.sys.Exit.Code { code: 0 }) && out.stderr.is_empty()
+                    let assert .Some(name) = matching_row(out.stdout, pid)
+                    names.push(name)
+                    if i > 0 { times[j].push(elapsed) }
+                }
+                assert names[0] == names[1]
+            }
+            std.sys.Stdio.write_out("method,median_ns,min_ns,max_ns\n")?
+            for j in 0..2u64 {
+                times[j].sort()
+                let label = if j == 0 { "monitor" } else { "ps" }
+                let row = "$label,${times[j][25]},${times[j][0]},${times[j][50]}\n"
+                std.sys.Stdio.write_out(row)?
+            }
+        }
+    }
+}

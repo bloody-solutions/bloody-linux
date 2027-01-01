@@ -15,3 +15,48 @@ test "fail clearly when proc counters are absent, malformed or inconsistent" {
     assert (try summary("linux", "0.00", "MemTotal: 10 kB\nMemAvailable: 20 kB")).is_err()
     assert (try summary("linux", "0.00", "MemTotal: 20 B\nMemAvailable: 10 kB")).is_err()
 }
+
+priv fn fixture(name: str, flags: str, user: str, rss: str) -> str {
+    "21 ($name) S 1 2 3 4 5 $flags 7 8 9 10 $user 37 13 14 15 16 17 18 19 20 $rss 22"
+}
+
+test "one stat record gives user and system CPU time, resident memory and state" {
+    let line = fixture("log ) worker", "0", "66", "230")
+    let assert .Some(t) = parse_task(21, line)
+    assert !t.kernel && t.name == "log ) worker"
+    assert t.ticks == 103 && t.kib == 920 && t.state == "sleeping"
+    let row = task_line(t, 22)
+    assert row == "     21  sleeping       1.03         920  log ) worker"
+    assert task_line(t, 21).ends_with("  monitor")
+}
+
+test "recognise kernel threads and neutralise terminal controls" {
+    let line = fixture("bad\nname\t", "2097152", "0", "0")
+    let assert .Some(t) = parse_task(21, line)
+    assert t.kernel && t.name == "bad?name?"
+    assert task_line(t, 22).contains("0.37")
+    assert state_name("R") == "running"
+    assert state_name("Z") == "zombie"
+    assert state_name("!") == "unknown"
+}
+
+test "reject short, mismatched and overflowing process records" {
+    assert parse_task(21, "21 (init) S 1").is_none()
+    assert parse_task(1, fixture("ok", "0", "0", "0")).is_none()
+    assert parse_task(21, fixture("ok", "0", "0", "-1")).is_none()
+    assert parse_task(21, fixture("ok", "0", "${std.u64.MAX}", "1")).is_none()
+    assert parse_task(21, fixture("ok", "0", "1", "${std.u64.MAX}")).is_none()
+}
+
+test "a process lookup must use a positive canonical PID" {
+    assert (task_pid("12") ?? 0) == 12
+    for s in ["", "012", "+1", "0", "self", "../1", "-1", "1/stat"] {
+        assert task_pid(s).is_none()
+    }
+}
+
+test "label load averages and ignore broken data" {
+    assert load_line("0.02 1.22 28.04 1/42 21\n") == "Load    0.02  1.22  28.04  (1, 5 and 15 minutes)"
+    assert load_line("").ends_with("unavailable")
+    assert load_line("0.20 0.00 2x00").ends_with("unavailable")
+}

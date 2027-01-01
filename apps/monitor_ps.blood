@@ -1,0 +1,50 @@
+namespace apps.monitor
+
+priv fn task_pid(s: str) -> Option<u64> {
+    let id = std.num.parse_u64(s) ?? return .None
+    if id == 0 || "$id" != s { return .None }
+    .Some(id)
+}
+
+priv fn tasks(args: Vec<str>, own: u64) -> str needs { std.sys.Fs } {
+    let usage = "Try ps for apps, ps all for kernel threads too, or ps 1 for the system."
+    if args.len() > 2 { return usage }
+    let all = args.len() == 2 && args[1] == "all"
+    let one = args.len() == 2 && !all
+    let ids: Vec<u64> = []
+    if one {
+        let id = task_pid(args[1]) ?? return usage
+        ids.push(id)
+    } else {
+        let entries = std.sys.Fs.list("/proc") ?? return "Cannot list processes."
+        for item in entries {
+            if task_pid(item.name) is .Some(id) { ids.push(id) }
+        }
+        ids.sort()
+    }
+    let rows: Vec<str> = ["PID      State       CPU (s)   RAM (KiB)  Name"]
+    // A task can exit between listing the directory and reading stat.
+    for id in ids {
+        let stat = std.sys.Fs.read_text("/proc/$id/stat") ?? continue
+        let t = parse_task(id, stat) ?? continue
+        if !one && !all && t.kernel { continue }
+        rows.push(task_line(t, own))
+    }
+    if rows.len() == 1 { return "Process missing or unreadable." }
+    if !one && !all { rows.push("Try ps all to include kernel threads, or ps 1 to inspect init.") }
+    std.text.join(rows, "\n")
+}
+
+priv fn load_line(text: str) -> str {
+    let values = std.text.split_whitespace(text)
+    if values.len() < 3 { return "Load    unavailable" }
+    for i in 0..3u64 {
+        let s = values[i]
+        let n = s.len()
+        if n < 4 || s.byte(n - 3) != '.' { return "Load    unavailable" }
+        for j in 0..n {
+            if j != n - 3 && !std.text.is_ascii_digit(s.byte(j)) { return "Load    unavailable" }
+        }
+    }
+    "Load    ${values[0]}  ${values[1]}  ${values[2]}  (1, 5 and 15 minutes)"
+}

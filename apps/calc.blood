@@ -77,11 +77,9 @@ priv fn calculate(text: str) -> str fails { Problem } {
     move output
 }
 
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
-    let line = std.text.join(std.os.args(), " ")
-    let answer = calculate(line) catch {
-        Problem { message } => { std.sys.Stdio.eprintln("calc: $message"); return 1 }
+pub fn execute(args: Vec<str>) -> (u8, str) {
+    let answer = calculate(std.text.join(args, " ")) catch {
+        Problem { message } => return (1, "calc: $message")
     }
-    std.sys.Stdio.write_out("$answer\n")?
-    0
+    (0, move answer)
 }

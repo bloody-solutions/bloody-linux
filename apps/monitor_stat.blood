@@ -1,0 +1,70 @@
+namespace apps.monitor
+
+priv struct Task {
+    priv pid: u64
+    priv name: str
+    priv state: str
+    priv kernel: bool
+    priv ticks: u64
+    priv kib: u64
+}
+
+priv fn state_name(code: str) -> str {
+    match code {
+        "R" => "running"
+        "S" => "sleeping"
+        "D" => "waiting"
+        "T" | "t" => "stopped"
+        "Z" => "zombie"
+        "I" => "idle"
+        "X" => "dead"
+        _ => "unknown"
+    }
+}
+
+// comm may contain a closing parenthesis, spaces or terminal controls.
+priv fn safe_name(raw: str) -> str {
+    let name = ""
+    for i in 0..raw.len() {
+        let c = raw.byte(i)
+        if c >= 32 && c < 127 { name.push_byte(c) } else { name.push("?") }
+    }
+    name
+}
+
+priv fn parse_task(pid: u64, stat: str) -> Option<Task> {
+    let prefix = "$pid ("
+    if !stat.starts_with(prefix) { return .None }
+    let end = stat.rfind(") ") ?? return .None
+    if end < prefix.len() { return .None }
+    let rest = stat[end + 2..]
+    // Field 3 starts the tail. Read flags, utime, stime and rss from
+    // fields 9, 14, 15 and 24. No second open of status or statm.
+    let fields = std.text.words_views(rest)
+    if fields.len() < 22 || fields[0].len() != 1 { return .None }
+    let flags = std.num.parse_u64(fields[6]) ?? return .None
+    let user = std.num.parse_u64(fields[11]) ?? return .None
+    let system = std.num.parse_u64(fields[12]) ?? return .None
+    let pages = std.num.parse_u64(fields[21]) ?? return .None
+    if user > std.u64.MAX - system || pages > std.u64.MAX / 4 { return .None }
+    // Linux x86-64 exposes USER_HZ=100 and 4 KiB base pages.
+    .Some(Task {
+        pid, name: safe_name(stat[prefix.len()..end]), state: state_name(fields[0]),
+        kernel: (flags & 0x200000) != 0, ticks: user + system, kib: pages * 4
+    })
+}
+
+priv fn task_line(t: Task, own: u64) -> str {
+    let row = ""
+    let space = std.text.Char(32)
+    std.text.push_u64_pad_start(mut row, t.pid, 7, space)
+    row.push("  ")
+    std.text.push_pad_end(mut row, t.state, 8, space)
+    std.text.push_u64_pad_start(mut row, t.ticks / 100, 8, space)
+    row.push(".")
+    std.text.push_u64_pad_start(mut row, t.ticks % 100, 2, std.text.Char(48))
+    std.text.push_u64_pad_start(mut row, t.kib, 12, space)
+    row.push("  ")
+    if t.pid == own { row.push("monitor") } else { row.push(t.name) }
+    row
+}
