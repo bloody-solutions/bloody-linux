@@ -42,3 +42,13 @@ Copy the built image to another QEMU machine, including Windows. Run the followi
 ```text
 qemu-system-x86_64 -machine pc -cpu max -m 256M -display none -nic none -monitor none -serial stdio -boot c -drive file=bloody-linux.img,if=ide,format=raw,snapshot=on
 ```
+
+## Graphical desktop
+
+Add SDL2 2.0.18 or newer, Cairo and DejaVu Sans including Mono on the host. On Debian the development packages are `libsdl2-dev`, `libcairo2-dev` and `fonts-dejavu-core`. The console targets build independently of these packages.
+
+- `make desktop-check` runs the Blood desktop tests, type checker and linter.
+- `make desktop-smoke` boots a temporary VM, runs a graphical test with SDL's dummy driver and writes PNGs into `build/`.
+- `make desktop-live` opens a window with disposable data. `make desktop` shares the console's saved disk. Shut down the first session before switching modes.
+
+See [Bloody Desktop](DESKTOP.md) for controls, limitations and measurements.

@@ -51,3 +51,15 @@ benchmark: $(HOST)
 	$(HOST) benchmark
 clean:
 	rm -rf build
+
+# Keep the optional graphical client separate from the headless toolchain.
+.PHONY: desktop desktop-live desktop-smoke desktop-check
+build/desktop: $(wildcard desktop/*.blood) Makefile
+	mkdir -p build
+	cd desktop && $(BLOOD) build -o ../build/desktop
+desktop desktop-live: $(IMAGE) $(KERNEL) build/desktop
+	$(HOST) $@
+desktop-check:
+	cd desktop && $(BLOOD) check && $(BLOOD) lint && $(BLOOD) test --engine native
+desktop-smoke: $(IMAGE) $(KERNEL) desktop-check build/desktop
+	SDL_VIDEODRIVER=dummy $(HOST) $@

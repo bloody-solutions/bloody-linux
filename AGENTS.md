@@ -7,3 +7,4 @@
 - Run `make check` for native tests, type checking, lint and initramfs verification.
 - Run `make` to build the initramfs or `make disk` to build the bootable image.
 - Run `make smoke` for archive and QEMU checks. Set `KERNEL` to reuse a compatible kernel.
+- For desktop changes, install the optional dependencies in [BUILD.md](BUILD.md). Run `make desktop-smoke` with QEMU and inspect the captures in `build/`.
