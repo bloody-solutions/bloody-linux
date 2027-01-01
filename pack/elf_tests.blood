@@ -1,0 +1,59 @@
+namespace pack
+
+// ELF64 fixture with a single executable load segment and space for a second
+// program header. It is parsed as data only.
+priv fn sample_init() -> Vec<u8> {
+    let code: Vec<u8> = Vec.filled(200, 0)
+    code[0] = 127
+    code[1] = 'E'
+    code[2] = 'L'
+    code[3] = 'F'
+    code[4] = 2
+    code[5] = 1
+    code[6] = 1
+    code[16] = 2
+    code[18] = 62
+    code[20] = 1
+    code[24] = 192
+    code[26] = 64
+    code[32] = 64
+    code[52] = 64
+    code[54] = 56
+    code[56] = 1
+    code[64] = 1
+    code[68] = 5
+    code[82] = 64
+    code[96] = 200
+    code[104] = 200
+    move code
+}
+
+test "reject short files, other architectures, invalid offsets and non-executable entry points" {
+    let program = sample_init()
+    assert static_init(program)
+    for length in 0..program.len() { assert !static_init(program.view_of()[0..length]) }
+    let offsets: Vec<u64> = [0, 4, 5, 6, 16, 18, 20, 24, 39, 52, 54, 57, 79, 103]
+    for offset in offsets {
+        let broken = program.clone()
+        broken[offset] = 255
+        assert !static_init(broken)
+    }
+    program[68] = 4
+    assert !static_init(program)
+}
+
+test "accept static PIE but reject interpreters and needed libraries" {
+    let program = sample_init()
+    program[16] = 3
+    program[56] = 2
+    program[120] = 3
+    assert !static_init(program)
+    program[120] = 2
+    program[128] = 176
+    program[152] = 16
+    assert static_init(program)
+    program[176] = 1
+    assert !static_init(program)
+    program[176] = 5
+    assert !static_init(program)
+}
